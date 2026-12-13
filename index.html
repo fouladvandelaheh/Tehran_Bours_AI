@@ -3,7 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>بورس‌یار هوشمند | تحلیل نمادهای بورس تهران با هوش مصنوعی</title>
+  <title>بورس‌یار هوشمند | قیمت لحظه‌ای و تحلیل هوش مصنوعی بورس تهران</title>
+  <meta name="description" content="مشاهده قیمت لحظه‌ای و تحلیل تابلوخوانی نمادهای بورس تهران با هوش مصنوعی در سایت و ربات تلگرام بورس‌یار هوشمند." />
+  <meta property="og:title" content="بورس‌یار هوشمند | دستیار AI تحلیل بورس تهران" />
+  <meta property="og:description" content="نام هر نماد بورس تهران را وارد کنید و در چند ثانیه قیمت لحظه‌ای و تحلیل تابلوخوانی هوش مصنوعی بگیرید." />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11,26 +14,58 @@
   <style>
     body {
       font-family: 'Vazirmatn', sans-serif;
-      background-color: #0b1120;
+      background-color: #090e1a;
       color: #f8fafc;
     }
     .glass {
-      background: rgba(30, 41, 59, 0.65);
-      backdrop-filter: blur(12px);
-      border: 1px solid rgba(148, 163, 184, 0.15);
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.14);
     }
     .gradient-text {
       background: linear-gradient(90deg, #34d399, #38bdf8);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
     }
+    /* انیمیشن نوار قیمت زنده */
+    .ticker-wrap {
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    .ticker-track {
+      display: inline-flex;
+      gap: 1.5rem;
+      animation: ticker-scroll 35s linear infinite;
+    }
+    .ticker-wrap:hover .ticker-track {
+      animation-play-state: paused;
+    }
+    @keyframes ticker-scroll {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(50%); }
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col selection:bg-emerald-500/30">
 
-  <!-- نوار بالا -->
+  <!-- نوار قیمت لحظه‌ای بورس (Live Ticker) -->
+  <div class="bg-slate-950 border-b border-slate-800/80 py-2 text-xs">
+    <div class="max-w-7xl mx-auto px-4 flex items-center gap-3">
+      <span class="shrink-0 inline-flex items-center gap-1.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2.5 py-1 rounded-lg font-bold">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        تابلوی زنده
+      </span>
+      <div class="ticker-wrap flex-1">
+        <div id="liveTicker" class="ticker-track text-slate-300">
+          <span>در حال دریافت قیمت‌های لحظه‌ای بورس تهران...</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- هدر -->
   <header class="sticky top-0 z-50 glass border-b border-slate-800">
-    <div class="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+    <div class="max-w-6xl mx-auto px-4 py-3.5 flex items-center justify-between">
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 to-sky-500 flex items-center justify-center shadow-lg shadow-emerald-500/20">
           <svg class="w-6 h-6 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
@@ -44,9 +79,9 @@
       </div>
 
       <nav class="hidden md:flex items-center gap-6 text-sm text-slate-300">
-        <a href="#analyzer" class="hover:text-emerald-400 transition">بررسی نمادها</a>
+        <a href="#ai-box" class="hover:text-emerald-400 transition">تحلیل هوشمند</a>
+        <a href="#live-market" class="hover:text-emerald-400 transition">نمادهای زنده</a>
         <a href="#how-it-works" class="hover:text-emerald-400 transition">نحوه عملکرد</a>
-        <a href="#features" class="hover:text-emerald-400 transition">امکانات ربات</a>
       </nav>
 
       <a id="headerBotLink" href="#" target="_blank" rel="noopener noreferrer"
@@ -54,93 +89,155 @@
         <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
           <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/>
         </svg>
-        شروع در تلگرام
+        ربات تلگرام
       </a>
     </div>
   </header>
 
-  <!-- بخش معرفی اصلی (Hero) -->
   <main class="flex-grow">
-    <section class="relative overflow-hidden py-16 md:py-24 px-4">
-      <div class="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.12),transparent_45%),radial-gradient(circle_at_bottom_left,rgba(56,189,248,0.12),transparent_45%)] pointer-events-none"></div>
+    <!-- بخش Hero و باکس تحلیل هوشمند مستقیم داخل سایت -->
+    <section id="ai-box" class="relative overflow-hidden py-14 md:py-20 px-4">
+      <div class="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.14),transparent_45%),radial-gradient(circle_at_bottom_left,rgba(56,189,248,0.14),transparent_45%)] pointer-events-none"></div>
 
       <div class="max-w-4xl mx-auto text-center relative z-10">
-        <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 mb-6">
+        <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 mb-5">
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          پروژه هوش مصنوعی تحلیل بورس تهران
+          متصل به داده‌های لحظه‌ای بورس تهران + هوش مصنوعی
         </span>
 
-        <h2 class="text-3xl md:text-5xl font-extrabold leading-tight mb-6">
-          وضعیت هر سهم <span class="gradient-text">بورس تهران</span> را در چند ثانیه از هوش مصنوعی بپرسید
+        <h2 class="text-3xl md:text-5xl font-extrabold leading-tight mb-5">
+          تحلیل لحظه‌ای هر سهم <span class="gradient-text">بورس تهران</span> در چند ثانیه
         </h2>
 
-        <p class="text-slate-300 text-base md:text-lg max-w-2xl mx-auto leading-relaxed mb-10">
-          نام نماد مورد نظرتان را جست‌وجو کنید یا مستقیم در ربات تلگرام بپرسید؛ هوش مصنوعی داده‌های تابلوخوانی، حجم معاملات و قدرت خریدار حقیقی را بررسی می‌کند و گزارش ساده و خوانا به شما می‌دهد.
+        <p class="text-slate-300 text-sm md:text-base max-w-2xl mx-auto leading-relaxed mb-8">
+          فقط نام نماد مورد نظرتان را در کادر زیر وارد کنید تا قیمت لحظه‌ای، حجم معاملات و تحلیل تابلوخوانی هوش مصنوعی را همین‌جا ببینید.
         </p>
 
-        <div class="flex flex-col sm:flex-row items-center justify-center gap-4">
-          <a id="heroBotLink" href="#" target="_blank" rel="noopener noreferrer"
-             class="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 bg-gradient-to-r from-emerald-500 to-sky-500 hover:from-emerald-400 hover:to-sky-400 text-slate-950 font-extrabold px-7 py-3.5 rounded-xl transition shadow-xl shadow-emerald-500/20">
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/>
-            </svg>
-            گفتگو با ربات تحلیل‌گر در تلگرام
-          </a>
+        <!-- باکس تحلیل مستقیم -->
+        <div class="glass rounded-3xl p-4 sm:p-6 shadow-2xl text-right max-w-3xl mx-auto">
+          <form id="analyzeForm" class="flex flex-col sm:flex-row gap-3">
+            <input id="symbolInput" type="text" required placeholder="نام نماد را بنویسید (مثلاً: فولاد، فزر، خودرو)..."
+                   class="flex-1 bg-slate-900/95 border border-slate-700 focus:border-emerald-400 rounded-2xl px-5 py-3.5 text-sm md:text-base text-white placeholder-slate-400 outline-none transition" />
+            <button id="analyzeBtn" type="submit"
+                    class="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-sky-500 hover:from-emerald-400 hover:to-sky-400 text-slate-950 font-extrabold px-6 py-3.5 rounded-2xl transition shadow-lg shadow-emerald-500/20 disabled:opacity-60">
+              <span>تحلیل هوشمند</span>
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+              </svg>
+            </button>
+          </form>
 
-          <a href="#analyzer"
-             class="w-full sm:w-auto inline-flex items-center justify-center gap-2 glass hover:bg-slate-800/80 text-slate-100 font-semibold px-7 py-3.5 rounded-xl transition">
-            مشاهده پیش‌نمایش نمادها
-          </a>
+          <!-- انتخاب سریع نمادها -->
+          <div class="flex flex-wrap items-center gap-2 mt-4 text-xs">
+            <span class="text-slate-400">جست‌وجوی سریع:</span>
+            <button type="button" onclick="quickAnalyze('فولاد')" class="px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition">فولاد</button>
+            <button type="button" onclick="quickAnalyze('خودرو')" class="px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition">خودرو</button>
+            <button type="button" onclick="quickAnalyze('شستا')" class="px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition">شستا</button>
+            <button type="button" onclick="quickAnalyze('فملی')" class="px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition">فملی</button>
+            <button type="button" onclick="quickAnalyze('شپنا')" class="px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition">شپنا</button>
+            <button type="button" onclick="quickAnalyze('وبملت')" class="px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition">وبملت</button>
+          </div>
+
+          <!-- وضعیت لودینگ -->
+          <div id="analysisLoading" class="hidden mt-6 p-6 rounded-2xl bg-slate-900/80 border border-slate-800 text-center">
+            <div class="w-8 h-8 border-4 border-emerald-400 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+            <p class="text-sm text-slate-300">در حال دریافت قیمت لحظه‌ای از بورس و تحلیل با هوش مصنوعی...</p>
+          </div>
+
+          <!-- نمایش خطا -->
+          <div id="analysisError" class="hidden mt-5 p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm"></div>
+
+          <!-- خروجی تحلیل هوشمند -->
+          <div id="analysisResult" class="hidden mt-6 rounded-2xl bg-slate-900/90 border border-slate-700/80 p-5 space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+              <div>
+                <h3 id="resSymbol" class="text-xl font-extrabold text-white"></h3>
+                <p id="resName" class="text-xs text-slate-400 mt-0.5"></p>
+              </div>
+              <span id="resPercent" class="text-sm font-bold px-3 py-1.5 rounded-xl border" dir="ltr"></span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-3 text-center">
+              <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                <div class="text-[11px] text-slate-400 mb-1">آخرین معامله</div>
+                <div id="resPl" class="font-bold text-sm md:text-base text-white"></div>
+              </div>
+              <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                <div class="text-[11px] text-slate-400 mb-1">قیمت پایانی</div>
+                <div id="resPc" class="font-bold text-sm md:text-base text-white"></div>
+              </div>
+              <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                <div class="text-[11px] text-slate-400 mb-1">حجم معاملات</div>
+                <div id="resVol" class="font-bold text-sm md:text-base text-sky-400"></div>
+              </div>
+            </div>
+
+            <div class="bg-slate-950/50 border border-slate-800/80 rounded-2xl p-4">
+              <div class="text-xs font-bold text-emerald-400 mb-2">📊 گزارش تحلیل هوش مصنوعی:</div>
+              <div id="resText" class="text-sm text-slate-200 leading-7 whitespace-pre-line"></div>
+            </div>
+
+            <div class="flex justify-end">
+              <a id="resTelegramLink" href="#" target="_blank" rel="noopener noreferrer"
+                 class="inline-flex items-center gap-2 text-xs font-bold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 px-4 py-2.5 rounded-xl transition">
+                دریافت همین تحلیل در ربات تلگرام ←
+              </a>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- بخش جست‌وجو و پیش‌نمایش نمادها -->
-    <section id="analyzer" class="py-12 px-4">
+    <!-- بخش کارت‌های زنده نمادهای شاخص‌ساز -->
+    <section id="live-market" class="py-10 px-4">
       <div class="max-w-5xl mx-auto">
         <div class="glass rounded-3xl p-6 md:p-8 shadow-2xl">
-          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
             <div>
-              <h3 class="text-xl md:text-2xl font-bold">بررسی سریع نمادهای پربازدید</h3>
-              <p class="text-sm text-slate-400 mt-1">نماد را جست‌وجو یا انتخاب کنید و تحلیل کامل آن را از ربات تلگرام بگیرید</p>
+              <h3 class="text-xl md:text-2xl font-bold flex items-center gap-2">
+                نمادهای شاخص‌ساز بازار
+                <span class="text-xs font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">زنده</span>
+              </h3>
+              <p class="text-sm text-slate-400 mt-1">قیمت‌های واقعی از تابلوی بورس تهران؛ برای تحلیل روی هر نماد کلیک کنید</p>
             </div>
 
-            <div class="relative w-full md:w-72">
-              <input id="searchInput" type="text" placeholder="جست‌وجوی نماد (مثلاً: فولاد)..."
-                     class="w-full bg-slate-900/90 border border-slate-700 focus:border-emerald-400 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-400 outline-none transition" />
-            </div>
+            <button onclick="loadLiveMarket()"
+                    class="self-start sm:self-auto inline-flex items-center gap-2 text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 px-4 py-2.5 rounded-xl border border-slate-700 transition">
+              🔄 بروزرسانی قیمت‌ها
+            </button>
           </div>
 
-          <!-- لیست نمادها -->
           <div id="symbolsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <!-- کارت‌ها با جاوااسکریپت ساخته می‌شوند -->
+            <div class="col-span-full text-center py-10 text-slate-400 text-sm">
+              در حال دریافت اطلاعات زنده از سرور بورس...
+            </div>
           </div>
         </div>
       </div>
     </section>
 
     <!-- نحوه عملکرد -->
-    <section id="how-it-works" class="py-16 px-4">
+    <section id="how-it-works" class="py-14 px-4">
       <div class="max-w-5xl mx-auto">
-        <div class="text-center mb-12">
-          <h3 class="text-2xl md:text-3xl font-extrabold mb-3">ربات چطور سهم را تحلیل می‌کند؟</h3>
-          <p class="text-slate-400 text-sm md:text-base">فرآیند ۳ مرحله‌ای از لحظه ارسال پیام تا دریافت گزارش هوش مصنوعی</p>
+        <div class="text-center mb-10">
+          <h3 class="text-2xl md:text-3xl font-extrabold mb-2">بورس‌یار چطور کار می‌کند؟</h3>
+          <p class="text-slate-400 text-sm md:text-base">فرآیند ۳ مرحله‌ای از ورود نام نماد تا دریافت تحلیل هوشمند</p>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div class="glass rounded-2xl p-6">
             <div class="w-11 h-11 rounded-xl bg-emerald-500/15 text-emerald-400 font-extrabold flex items-center justify-center mb-4">۱</div>
-            <h4 class="font-bold text-lg mb-2">ارسال نام نماد در تلگرام</h4>
+            <h4 class="font-bold text-lg mb-2">ارسال نام نماد</h4>
             <p class="text-slate-400 text-sm leading-relaxed">
-              کافی است در ربات تلگرام بنویسید «وضعیت فولاد چطوره؟» یا فقط نام نماد را ارسال کنید.
+              کافی است در سایت یا ربات تلگرام فقط نام نماد (مثل «فولاد») را وارد کنید یا از دکمه‌های آماده انتخاب کنید.
             </p>
           </div>
 
           <div class="glass rounded-2xl p-6">
             <div class="w-11 h-11 rounded-xl bg-sky-500/15 text-sky-400 font-extrabold flex items-center justify-center mb-4">۲</div>
-            <h4 class="font-bold text-lg mb-2">دریافت داده‌های بازار</h4>
+            <h4 class="font-bold text-lg mb-2">دریافت دیتای لحظه‌ای</h4>
             <p class="text-slate-400 text-sm leading-relaxed">
-              سیستم به‌صورت خودکار قیمت پایانی، درصد تغییر، حجم معاملات و آمار خرید و فروش حقیقی و حقوقی را استخراج می‌کند.
+              سیستم به‌صورت آنی آخرین قیمت معامله، قیمت پایانی، حجم و آمار حقیقی و حقوقی را از تابلوی بورس می‌گیرد.
             </p>
           </div>
 
@@ -148,46 +245,8 @@
             <div class="w-11 h-11 rounded-xl bg-purple-500/15 text-purple-400 font-extrabold flex items-center justify-center mb-4">۳</div>
             <h4 class="font-bold text-lg mb-2">تحلیل با هوش مصنوعی</h4>
             <p class="text-slate-400 text-sm leading-relaxed">
-              مدل هوش مصنوعی اعداد خام را تفسیر می‌کند و یک جمع‌بندی شفاف، قابل فهم و سریع در تلگرام به شما تحویل می‌دهد.
+              هوش مصنوعی اعداد خام تابلوخوانی را تفسیر می‌کند و در چند ثانیه گزارش شفاف و قابل فهم ارائه می‌دهد.
             </p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- امکانات کلیدی -->
-    <section id="features" class="py-12 px-4 mb-10">
-      <div class="max-w-5xl mx-auto glass rounded-3xl p-8 md:p-10">
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
-          <div>
-            <h3 class="text-2xl font-extrabold mb-4">چرا بورس‌یار هوشمند؟</h3>
-            <ul class="space-y-3 text-slate-300 text-sm md:text-base">
-              <li class="flex items-start gap-3">
-                <span class="text-emerald-400 font-bold">✓</span>
-                <span>پاسخ‌گویی ۲۴ ساعته به سوالات شما درباره نمادهای بورس و فرابورس ایران</span>
-              </li>
-              <li class="flex items-start gap-3">
-                <span class="text-emerald-400 font-bold">✓</span>
-                <span>تبدیل اعداد پیچیده تابلوخوانی به زبان ساده و قابل فهم برای همه</span>
-              </li>
-              <li class="flex items-start gap-3">
-                <span class="text-emerald-400 font-bold">✓</span>
-                <span>دسترسی سریع و بدون نیاز به نصب اپلیکیشن اضافه، مستقیم داخل تلگرام</span>
-              </li>
-            </ul>
-          </div>
-
-          <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 text-sm space-y-3">
-            <div class="text-xs text-slate-400 border-b border-slate-800 pb-2">نمونه گفت‌وگو با ربات تلگرام</div>
-            <div class="bg-emerald-500/15 text-emerald-200 p-3 rounded-xl rounded-tr-none max-w-[85%] mr-auto">
-              وضعیت سهم فولاد امروز چطوره؟
-            </div>
-            <div class="bg-slate-800 text-slate-200 p-3.5 rounded-xl rounded-tl-none leading-relaxed">
-              <p class="font-bold text-sky-400 mb-1">تحلیل هوشمند نماد فولاد:</p>
-              <p class="text-xs text-slate-300 leading-6">
-                قیمت پایانی با رشد مثبت همراه بوده و حجم معاملات بالاتر از میانگین ماهانه است. سرانه خرید حقیقی نسبت به فروش برتری دارد که نشان‌دهنده ورود نقدینگی کوتاه‌مدت است.
-              </p>
-            </div>
           </div>
         </div>
       </div>
@@ -195,102 +254,194 @@
   </main>
 
   <!-- فوتر و سلب مسئولیت -->
-  <footer class="border-t border-slate-800 py-8 px-4 bg-slate-950/60">
+  <footer class="border-t border-slate-800 py-8 px-4 bg-slate-950/70">
     <div class="max-w-5xl mx-auto text-center space-y-3">
-      <p class="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/20 inline-block px-4 py-2 rounded-xl">
-        سلب مسئولیت: اطلاعات و تحلیل‌های ارائه‌شده در این سایت و ربات تلگرام صرفاً جنبه آموزشی و پژوهشی دارد و به هیچ عنوان توصیه یا سیگنال خرید و فروش سهام نیست.
+      <p class="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/20 inline-block px-4 py-2 rounded-xl leading-6">
+        ⚠️ سلب مسئولیت: اطلاعات و تحلیل‌های ارائه‌شده در این سایت و ربات تلگرام صرفاً جنبه آموزشی و اطلاع‌رسانی دارد و به هیچ عنوان توصیه یا سیگنال خرید و فروش سهام نیست.
       </p>
       <p class="text-xs text-slate-500">
-        طراحی‌شده به عنوان پروژه پایانی دوره هوش مصنوعی • ۱۴۰۵
+        بورس‌یار هوشمند • پروژه تحلیل بازار سرمایه با هوش مصنوعی
       </p>
     </div>
   </footer>
 
   <script>
-    // یوزرنیم ربات تلگرام خود را بدون @ اینجا قرار دهید
     const BOT_USERNAME = "Boursyar_ai_bot";
-
     const botBaseUrl = `https://t.me/${BOT_USERNAME}`;
     document.getElementById("headerBotLink").href = botBaseUrl;
-    document.getElementById("heroBotLink").href = botBaseUrl;
 
-    // دیتای نمونه برای نمایش در صفحه اصلی
-    const sampleStocks = [
-      { symbol: "فولاد", name: "فولاد مبارکه اصفهان", price: "۵,۴۲۰", change: "+۲.۴٪", positive: true, buyerPower: "۱.۳۵", volume: "۱۸۵ میلیون" },
-      { symbol: "شستا", name: "سرمایه‌گذاری تامین اجتماعی", price: "۱,۲۸۰", change: "+۱.۱٪", positive: true, buyerPower: "۱.۱۲", volume: "۴۲۰ میلیون" },
-      { symbol: "خودرو", name: "ایران خودرو", price: "۳,۱۵۰", change: "-۱.۶٪", positive: false, buyerPower: "۰.۸۴", volume: "۶۱۰ میلیون" },
-      { symbol: "شپنا", name: "پالایش نفت اصفهان", price: "۷,۸۹۰", change: "+۳.۱٪", positive: true, buyerPower: "۱.۵۸", volume: "۹۴ میلیون" },
-      { symbol: "وبملت", name: "بانک ملت", price: "۴,۶۱۰", change: "-۰.۵٪", positive: false, buyerPower: "۰.۹۵", volume: "۳۱۰ میلیون" },
-      { symbol: "فملی", name: "ملی صنایع مس ایران", price: "۸,۳۴۰", change: "+۱.۹٪", positive: true, buyerPower: "۱.۲۷", volume: "۱۴۲ میلیون" }
-    ];
-
-    const grid = document.getElementById("symbolsGrid");
-    const searchInput = document.getElementById("searchInput");
-
-    function renderStocks(list) {
-      grid.innerHTML = "";
-      if (list.length === 0) {
-        grid.innerHTML = `
-          <div class="col-span-full text-center py-8 text-slate-400 text-sm">
-            نماد مورد نظر در لیست پیش‌نمایش نیست؛ برای بررسی همه نمادهای بورس تهران، مستقیم از ربات تلگرام بپرسید.
-          </div>
-        `;
-        return;
-      }
-
-      list.forEach(stock => {
-        const badgeClass = stock.positive
-          ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/20"
-          : "bg-rose-500/15 text-rose-400 border-rose-500/20";
-
-        const card = document.createElement("div");
-        card.className = "bg-slate-900/80 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-5 transition flex flex-col justify-between";
-        card.innerHTML = `
-          <div>
-            <div class="flex items-start justify-between mb-3">
-              <div>
-                <h4 class="font-extrabold text-lg text-white">${stock.symbol}</h4>
-                <p class="text-xs text-slate-400">${stock.name}</p>
-              </div>
-              <span class="text-xs font-bold px-2.5 py-1 rounded-lg border ${badgeClass}" dir="ltr">
-                ${stock.change}
-              </span>
-            </div>
-
-            <div class="space-y-2 text-xs text-slate-300 border-t border-slate-800 pt-3 mb-4">
-              <div class="flex justify-between">
-                <span class="text-slate-400">قیمت پایانی (ریال):</span>
-                <span class="font-semibold">${stock.price}</span>
-              </div>
-              <div class="flex justify-between">
-                <span class="text-slate-400">قدرت خریدار حقیقی:</span>
-                <span class="font-semibold">${stock.buyerPower}</span>
-              </div>
-              <div class="flex justify-between">
-                <span class="text-slate-400">حجم معاملات:</span>
-                <span class="font-semibold">${stock.volume}</span>
-              </div>
-            </div>
-          </div>
-
-          <a href="${botBaseUrl}?start=${encodeURIComponent(stock.symbol)}" target="_blank" rel="noopener noreferrer"
-             class="w-full text-center text-xs font-bold bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 py-2.5 rounded-xl transition">
-            تحلیل هوش مصنوعی «${stock.symbol}» در تلگرام ←
-          </a>
-        `;
-        grid.appendChild(card);
-      });
+    function formatNumber(num) {
+      return Number(num || 0).toLocaleString("fa-IR");
     }
 
-    renderStocks(sampleStocks);
+    function formatVolume(vol) {
+      const n = Number(vol || 0);
+      if (n >= 1e9) return (n / 1e9).toFixed(2).replace(".", "/") + " میلیارد";
+      if (n >= 1e6) return (n / 1e6).toFixed(1).replace(".", "/") + " میلیون";
+      if (n >= 1e3) return (n / 1e3).toFixed(0) + " هزار";
+      return formatNumber(n);
+    }
 
-    searchInput.addEventListener("input", (e) => {
-      const q = e.target.value.trim();
-      const filtered = sampleStocks.filter(
-        s => s.symbol.includes(q) || s.name.includes(q)
-      );
-      renderStocks(filtered);
+    function formatPercent(p) {
+      const n = Number(p || 0);
+      const sign = n > 0 ? "+" : "";
+      return `${sign}${n.toFixed(2)}%`;
+    }
+
+    // ۱. دریافت قیمت‌های زنده برای نوار بالا و کارت‌ها
+    async function loadLiveMarket() {
+      const grid = document.getElementById("symbolsGrid");
+      const ticker = document.getElementById("liveTicker");
+
+      try {
+        const res = await fetch("/api/market");
+        const data = await res.json();
+
+        if (!res.ok || !data.featured || data.featured.length === 0) {
+          throw new Error(data.error || "اطلاعاتی دریافت نشد");
+        }
+
+        // ساخت نوار قیمت زنده (دو بار تکرار برای اسکرول پیوسته)
+        const tickerItemsHtml = data.featured.map(stock => {
+          const isPos = stock.pcp >= 0;
+          const colorClass = isPos ? "text-emerald-400" : "text-rose-400";
+          return `
+            <button onclick="quickAnalyze('${stock.symbol}')" class="inline-flex items-center gap-2 hover:opacity-80 transition">
+              <span class="font-bold text-white">${stock.symbol}</span>
+              <span class="text-slate-300">${formatNumber(stock.pl)}</span>
+              <span class="${colorClass} font-bold" dir="ltr">${formatPercent(stock.pcp)}</span>
+              <span class="text-slate-700">|</span>
+            </button>
+          `;
+        }).join("");
+        ticker.innerHTML = tickerItemsHtml + tickerItemsHtml;
+
+        // ساخت کارت‌های ۶ نماد اول
+        grid.innerHTML = "";
+        data.featured.slice(0, 6).forEach(stock => {
+          const isPos = stock.pcp >= 0;
+          const badgeClass = isPos
+            ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/20"
+            : "bg-rose-500/15 text-rose-400 border-rose-500/20";
+
+          const card = document.createElement("div");
+          card.className = "bg-slate-900/85 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-5 transition flex flex-col justify-between";
+          card.innerHTML = `
+            <div>
+              <div class="flex items-start justify-between mb-3">
+                <div>
+                  <h4 class="font-extrabold text-lg text-white">${stock.symbol}</h4>
+                  <p class="text-xs text-slate-400 line-clamp-1">${stock.name}</p>
+                </div>
+                <span class="text-xs font-bold px-2.5 py-1 rounded-lg border ${badgeClass}" dir="ltr">
+                  ${formatPercent(stock.pcp)}
+                </span>
+              </div>
+
+              <div class="space-y-2 text-xs text-slate-300 border-t border-slate-800 pt-3 mb-4">
+                <div class="flex justify-between">
+                  <span class="text-slate-400">آخرین معامله (ریال):</span>
+                  <span class="font-semibold">${formatNumber(stock.pl)}</span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-slate-400">قیمت پایانی (ریال):</span>
+                  <span class="font-semibold">${formatNumber(stock.pc)}</span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-slate-400">حجم معاملات:</span>
+                  <span class="font-semibold text-sky-400">${formatVolume(stock.tvol)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="quickAnalyze('${stock.symbol}')"
+                      class="text-center text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 py-2.5 rounded-xl transition">
+                تحلیل در سایت
+              </button>
+              <a href="${botBaseUrl}?start=${encodeURIComponent(stock.symbol)}" target="_blank" rel="noopener noreferrer"
+                 class="text-center text-xs font-bold bg-slate-800 hover:bg-sky-500 hover:text-slate-950 text-sky-300 py-2.5 rounded-xl transition">
+                در تلگرام ↗
+              </a>
+            </div>
+          `;
+          grid.appendChild(card);
+        });
+      } catch (err) {
+        ticker.innerHTML = `<span class="text-slate-400">بروزرسانی تابلوی زنده موقتاً در دسترس نیست.</span>`;
+        grid.innerHTML = `
+          <div class="col-span-full text-center py-8 text-slate-400 text-sm">
+            خطا در دریافت قیمت‌های زنده (${err.message}). لطفاً دوباره تلاش کنید یا از باکس بالا استفاده کنید.
+          </div>
+        `;
+      }
+    }
+
+    // ۲. تحلیل هوشمند مستقیم داخل سایت
+    async function analyzeSymbol(symbol) {
+      const cleanSymbol = symbol.trim();
+      if (!cleanSymbol) return;
+
+      const btn = document.getElementById("analyzeBtn");
+      const loading = document.getElementById("analysisLoading");
+      const errBox = document.getElementById("analysisError");
+      const resBox = document.getElementById("analysisResult");
+
+      btn.disabled = true;
+      loading.classList.remove("hidden");
+      errBox.classList.add("hidden");
+      resBox.classList.add("hidden");
+
+      try {
+        const res = await fetch(`/api/market?symbol=${encodeURIComponent(cleanSymbol)}`);
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.error || "خطا در تحلیل نماد");
+        }
+
+        const s = data.stock;
+        const isPos = s.pcp >= 0;
+
+        document.getElementById("resSymbol").textContent = s.symbol;
+        document.getElementById("resName").textContent = s.name;
+        document.getElementById("resPl").textContent = `${formatNumber(s.pl)} ریال`;
+        document.getElementById("resPc").textContent = `${formatNumber(s.pc)} ریال`;
+        document.getElementById("resVol").textContent = formatVolume(s.tvol);
+        document.getElementById("resText").textContent = data.analysis;
+
+        const pctEl = document.getElementById("resPercent");
+        pctEl.textContent = formatPercent(s.pcp);
+        pctEl.className = `text-sm font-bold px-3 py-1.5 rounded-xl border ${
+          isPos
+            ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/20"
+            : "bg-rose-500/15 text-rose-400 border-rose-500/20"
+        }`;
+
+        document.getElementById("resTelegramLink").href = `${botBaseUrl}?start=${encodeURIComponent(s.symbol)}`;
+        resBox.classList.remove("hidden");
+      } catch (err) {
+        errBox.textContent = `❌ ${err.message}`;
+        errBox.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        loading.classList.add("hidden");
+      }
+    }
+
+    function quickAnalyze(symbol) {
+      document.getElementById("symbolInput").value = symbol;
+      document.getElementById("ai-box").scrollIntoView({ behavior: "smooth" });
+      analyzeSymbol(symbol);
+    }
+
+    document.getElementById("analyzeForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      analyzeSymbol(document.getElementById("symbolInput").value);
     });
+
+    // اجرای اولیه هنگام باز شدن سایت
+    loadLiveMarket();
   </script>
 </body>
 </html>
