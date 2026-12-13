@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>بورس‌یار هوشمند | قیمت لحظه‌ای و تحلیل هوش مصنوعی بورس تهران</title>
-  <meta name="description" content="مشاهده قیمت لحظه‌ای و تحلیل تابلوخوانی نمادهای بورس تهران با هوش مصنوعی در سایت و ربات تلگرام بورس‌یار هوشمند." />
+  <meta name="description" content="مشاهده قیمت لحظه‌ای، اطلاعیه‌های کدال و تحلیل تابلوخوانی نمادهای بورس تهران با هوش مصنوعی در سایت و ربات تلگرام بورس‌یار هوشمند." />
   <meta property="og:title" content="بورس‌یار هوشمند | دستیار AI تحلیل بورس تهران" />
-  <meta property="og:description" content="نام هر نماد بورس تهران را وارد کنید و در چند ثانیه قیمت لحظه‌ای و تحلیل تابلوخوانی هوش مصنوعی بگیرید." />
+  <meta property="og:description" content="نام هر نماد بورس تهران را وارد کنید و در چند ثانیه قیمت لحظه‌ای، اطلاعیه‌های کدال و تحلیل هوش مصنوعی بگیرید." />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -102,7 +102,7 @@
       <div class="max-w-4xl mx-auto text-center relative z-10">
         <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 mb-5">
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          متصل به داده‌های لحظه‌ای بورس تهران + هوش مصنوعی
+          متصل به تابلوی لحظه‌ای بورس + کدال + هوش مصنوعی
         </span>
 
         <h2 class="text-3xl md:text-5xl font-extrabold leading-tight mb-5">
@@ -110,13 +110,13 @@
         </h2>
 
         <p class="text-slate-300 text-sm md:text-base max-w-2xl mx-auto leading-relaxed mb-8">
-          فقط نام نماد مورد نظرتان را در کادر زیر وارد کنید تا قیمت لحظه‌ای، حجم معاملات و تحلیل تابلوخوانی هوش مصنوعی را همین‌جا ببینید.
+          فقط نام نماد مورد نظرتان را در کادر زیر وارد کنید تا قیمت لحظه‌ای، حجم معاملات، آخرین اطلاعیه‌های کدال و تحلیل هوش مصنوعی را همین‌جا ببینید.
         </p>
 
         <!-- باکس تحلیل مستقیم -->
         <div class="glass rounded-3xl p-4 sm:p-6 shadow-2xl text-right max-w-3xl mx-auto">
           <form id="analyzeForm" class="flex flex-col sm:flex-row gap-3">
-            <input id="symbolInput" type="text" required placeholder="نام نماد را بنویسید (مثلاً: فولاد، فزر، خودرو)..."
+            <input id="symbolInput" type="text" required placeholder="نام نماد را بنویسید (مثلاً: فولاد، آریا، خودرو)..."
                    class="flex-1 bg-slate-900/95 border border-slate-700 focus:border-emerald-400 rounded-2xl px-5 py-3.5 text-sm md:text-base text-white placeholder-slate-400 outline-none transition" />
             <button id="analyzeBtn" type="submit"
                     class="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-sky-500 hover:from-emerald-400 hover:to-sky-400 text-slate-950 font-extrabold px-6 py-3.5 rounded-2xl transition shadow-lg shadow-emerald-500/20 disabled:opacity-60">
@@ -141,7 +141,7 @@
           <!-- وضعیت لودینگ -->
           <div id="analysisLoading" class="hidden mt-6 p-6 rounded-2xl bg-slate-900/80 border border-slate-800 text-center">
             <div class="w-8 h-8 border-4 border-emerald-400 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
-            <p class="text-sm text-slate-300">در حال دریافت قیمت لحظه‌ای از بورس و تحلیل با هوش مصنوعی...</p>
+            <p class="text-sm text-slate-300">در حال دریافت قیمت لحظه‌ای، اطلاعیه‌های کدال و تحلیل با هوش مصنوعی...</p>
           </div>
 
           <!-- نمایش خطا -->
@@ -175,6 +175,12 @@
             <div class="bg-slate-950/50 border border-slate-800/80 rounded-2xl p-4">
               <div class="text-xs font-bold text-emerald-400 mb-2">📊 گزارش تحلیل هوش مصنوعی:</div>
               <div id="resText" class="text-sm text-slate-200 leading-7 whitespace-pre-line"></div>
+            </div>
+
+            <!-- بخش اطلاعیه‌های کدال -->
+            <div id="codalSection" class="hidden bg-slate-950/50 border border-slate-800/80 rounded-2xl p-4">
+              <div class="text-xs font-bold text-sky-400 mb-3">📑 آخرین اطلاعیه‌های کدال:</div>
+              <div id="codalList" class="space-y-2.5"></div>
             </div>
 
             <div class="flex justify-end">
@@ -235,9 +241,9 @@
 
           <div class="glass rounded-2xl p-6">
             <div class="w-11 h-11 rounded-xl bg-sky-500/15 text-sky-400 font-extrabold flex items-center justify-center mb-4">۲</div>
-            <h4 class="font-bold text-lg mb-2">دریافت دیتای لحظه‌ای</h4>
+            <h4 class="font-bold text-lg mb-2">دریافت دیتای لحظه‌ای و کدال</h4>
             <p class="text-slate-400 text-sm leading-relaxed">
-              سیستم به‌صورت آنی آخرین قیمت معامله، قیمت پایانی، حجم و آمار حقیقی و حقوقی را از تابلوی بورس می‌گیرد.
+              سیستم به‌صورت آنی آخرین قیمت معامله، حجم، آمار حقیقی و حقوقی و آخرین اطلاعیه‌های کدال شرکت را دریافت می‌کند.
             </p>
           </div>
 
@@ -245,7 +251,7 @@
             <div class="w-11 h-11 rounded-xl bg-purple-500/15 text-purple-400 font-extrabold flex items-center justify-center mb-4">۳</div>
             <h4 class="font-bold text-lg mb-2">تحلیل با هوش مصنوعی</h4>
             <p class="text-slate-400 text-sm leading-relaxed">
-              هوش مصنوعی اعداد خام تابلوخوانی را تفسیر می‌کند و در چند ثانیه گزارش شفاف و قابل فهم ارائه می‌دهد.
+              هوش مصنوعی اعداد تابلوخوانی و گزارش‌های کدال را تفسیر می‌کند و در چند ثانیه گزارش شفاف و قابل فهم ارائه می‌دهد.
             </p>
           </div>
         </div>
@@ -377,7 +383,7 @@
       }
     }
 
-    // ۲. تحلیل هوشمند مستقیم داخل سایت
+    // ۲. تحلیل هوشمند مستقیم داخل سایت + نمایش کدال
     async function analyzeSymbol(symbol) {
       const cleanSymbol = symbol.trim();
       if (!cleanSymbol) return;
@@ -417,6 +423,27 @@
             ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/20"
             : "bg-rose-500/15 text-rose-400 border-rose-500/20"
         }`;
+
+        // نمایش لیست اطلاعیه‌های کدال
+        const codalSection = document.getElementById("codalSection");
+        const codalListEl = document.getElementById("codalList");
+        if (data.codal && data.codal.length > 0) {
+          codalListEl.innerHTML = data.codal.map(item => `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-900/80 border border-slate-800/90 rounded-xl p-3 text-xs">
+              <div class="space-y-1">
+                <div class="font-semibold text-slate-200 leading-5">${item.title}</div>
+                <div class="text-[11px] text-slate-400">تاریخ انتشار: ${item.date} ${item.code ? `• کد: ${item.code}` : ""}</div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                ${item.link ? `<a href="${item.link}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 font-bold transition">مشاهده</a>` : ""}
+                ${item.pdf ? `<a href="${item.pdf}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 font-bold transition">PDF</a>` : ""}
+              </div>
+            </div>
+          `).join("");
+          codalSection.classList.remove("hidden");
+        } else {
+          codalSection.classList.add("hidden");
+        }
 
         document.getElementById("resTelegramLink").href = `${botBaseUrl}?start=${encodeURIComponent(s.symbol)}`;
         resBox.classList.remove("hidden");
