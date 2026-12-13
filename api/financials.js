@@ -1,6 +1,6 @@
 module.exports = async function handler(req, res) {
   try {
-    const rawUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+    const rawUrl = (process.env.SUPABASE_URL || '').trim();
     const supabaseKey = (process.env.SUPABASE_ANON_KEY || '').trim();
     const rawSymbol = (req.query && req.query.symbol) ? String(req.query.symbol) : '';
     const symbol = rawSymbol
@@ -18,7 +18,10 @@ module.exports = async function handler(req, res) {
       return res.status(400).json({ error: 'نام نماد ارسال نشده است.' });
     }
 
-    const url = `${rawUrl}/rest/v1/financial_reports?symbol=eq.${encodeURIComponent(symbol)}&order=sort_order.asc`;
+    // استخراج دامنه اصلی سوپابیس برای جلوگیری از تکرار /rest/v1
+    const baseUrl = new URL(rawUrl).origin;
+    const url = `${baseUrl}/rest/v1/financial_reports?symbol=eq.${encodeURIComponent(symbol)}&order=sort_order.asc`;
+
     const response = await fetch(url, {
       headers: {
         apikey: supabaseKey,
