@@ -59,6 +59,36 @@ async function getSymbols(brsKey) {
   return cachedSymbols;
 }
 
+async function getCodalAnnouncements(brsKey, symbol) {
+  try {
+    const url = `https://api.brsapi.ir/Codal/v2/Announcement.php?key=${brsKey}&l18=${encodeURIComponent(symbol)}`;
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'application/json, text/plain, */*',
+      },
+      signal: AbortSignal.timeout(6000),
+    });
+
+    if (!res.ok) return [];
+    const json = await res.json();
+    if (!json.successful || !Array.isArray(json.data)) return [];
+
+    return json.data.slice(0, 5).map((item) => ({
+      title: item.title || '',
+      code: item.code || '',
+      date: item.date_publish || item.date_send || '',
+      time: item.time_publish || item.time_send || '',
+      link: item.link || null,
+      pdf: item.link_pdf || null,
+    }));
+  } catch (err) {
+    console.error('Codal Fetch Error:', err.message);
+    return [];
+  }
+}
+
 module.exports = async function handler(req, res) {
   const brsKey = process.env.BRSAPI_KEY;
   const geminiKey = process.env.GEMINI_API_KEY;
@@ -67,7 +97,7 @@ module.exports = async function handler(req, res) {
     const symbols = await getSymbols(brsKey);
     const querySymbol = (req.query?.symbol || '').trim();
 
-    // حالت ۱: اگر کاربر نماد خاصی را برای تحلیل درخواست کرده باشد
+    // حالت ۱: تحلیل کامل نماد (تابلوخوانی + کدال)
     if (querySymbol) {
       const target = normalizePersian(querySymbol);
       const found = symbols.find(
@@ -81,13 +111,25 @@ module.exports = async function handler(req, res) {
       }
 
       const stock = formatStockItem(found);
+      const codalList = await getCodalAnnouncements(brsKey, stock.symbol);
 
-      const prompt = `تو یک تحلیل‌گر حرفه‌ای بورس تهران هستی. اطلاعات لحظه‌ای تابلوی نماد «${stock.symbol}» (${stock.name}) به شرح زیر است:
+      const codalSummaryForAi =
+        codalList.length > 0
+          ? codalList.map((c, i) => `${i + 1}. [${c.date}] ${c.title} (کد: ${c.code})`).join('\n')
+          : 'اطلاعیه جدیدی در دسترس نیست.';
+
+      const prompt = `تو یک تحلیل‌گر حرفه‌ای بورس تهران هستی. اطلاعات لحظه‌ای تابلوی نماد «${stock.symbol}» (${stock.name}) و آخرین اطلاعیه‌های کدال آن به شرح زیر است:
+
+اطلاعات تابلوی بورس:
 ${JSON.stringify(found)}
 
-فقط بر اساس همین اعداد واقعی، یک گزارش فارسی، خوانا و ساختاریافته (حداکثر در ۷ خط) بنویس شامل:
+آخرین اطلاعیه‌های کدال:
+${codalSummaryForAi}
+
+فقط بر اساس همین داده‌های واقعی، یک گزارش فارسی، خوانا و ساختاریافته (حداکثر در ۹ خط) بنویس شامل:
 - وضعیت قیمت آخرین معامله و قیمت پایانی و درصد تغییرات آن‌ها
 - تحلیل کوتاه حجم معاملات و تابلوخوانی (قدرت خریدار و فروشنده حقیقی و حقوقی)
+- وضعیت کدال: بررسی کوتاه آخرین اطلاعیه‌های منتشرشده شرکت (اگر اطلاعیه‌ای وجود دارد)
 - جمع‌بندی شفاف از وضعیت امروز سهم
 
 قوانین: از علامت‌های مارک‌داون مثل ** یا # استفاده نکن. متن ساده، تمیز و با ایموجی‌های مرتب بنویس. در خط آخر یادآوری کن این تحلیل صرفاً آموزشی است و سیگنال خرید یا فروش نیست.`;
@@ -117,11 +159,12 @@ ${JSON.stringify(found)}
           pcp: stock.pcp,
           tvol: stock.tvol,
         },
+        codal: codalList,
         analysis,
       });
     }
 
-    // حالت ۲: دریافت قیمت لحظه‌ای نمادهای شاخص‌ساز برای نوار زنده و کارت‌های صفحه اصلی
+    // حالت ۲: دریافت قیمت لحظه‌ای نمادهای شاخص‌ساز برای نوار زنده و کارت‌ها
     const featuredNames = ['فولاد', 'شستا', 'خودرو', 'شپنا', 'وبملت', 'فملی', 'خساپا', 'وتجارت'];
     const featured = featuredNames
       .map((name) => {
