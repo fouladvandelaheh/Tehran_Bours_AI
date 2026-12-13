@@ -18,7 +18,6 @@ export default async function handler(req, res) {
     });
   }
 
-  // یکسان‌سازی حروف فارسی و عربی برای جست‌وجوی دقیق نماد
   function normalizePersian(str) {
     return String(str || '')
       .replace(/ي/g, 'ی')
@@ -28,7 +27,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const message = req.body.message;
+    const message = req.body?.message;
     if (!message || !message.text) {
       return res.status(200).json({ ok: true });
     }
@@ -48,8 +47,7 @@ export default async function handler(req, res) {
       userText = decodeURIComponent(userText.replace('/start ', '').trim());
     }
 
-    // ۱. دریافت اطلاعات لحظه‌ای از BrsApi
-    // ۱. دریافت اطلاعات لحظه‌ای از BrsApi
+    // ۱. دریافت اطلاعات لحظه‌ای از BrsApi با محدودیت زمان ۵ ثانیه
     let stockData = null;
     let debugInfo = '';
 
@@ -62,6 +60,7 @@ export default async function handler(req, res) {
               'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
             Accept: 'application/json, text/plain, */*',
           },
+          signal: AbortSignal.timeout(5000),
         }
       );
 
@@ -83,20 +82,13 @@ export default async function handler(req, res) {
         debugInfo = `کد خطا: ${brsRes.status} | متن: ${rawText.slice(0, 200)}`;
       }
     } catch (brsErr) {
-      debugInfo = `خطای اتصال: ${brsErr.message}`;
+      debugInfo = `خطای اتصال/زمان: ${brsErr.message}`;
     }
 
     if (!stockData) {
       await sendTelegramMessage(
         chatId,
         `نماد «${userText}» پیدا نشد.\n\nوضعیت BrsApi:\n${debugInfo}`
-      );
-      return res.status(200).json({ ok: true });
-    }
-
-      await sendTelegramMessage(
-        chatId,
-        `نماد «${userText}» در لیست لحظه‌ای بورس پیدا نشد. لطفاً نام نماد را دقیق وارد کنید (مثلاً: فولاد، خودرو، شپنا).`
       );
       return res.status(200).json({ ok: true });
     }
