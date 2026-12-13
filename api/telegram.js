@@ -60,7 +60,8 @@ export default async function handler(req, res) {
     const aiData = await aiResponse.json();
     const analysis =
       aiData?.candidates?.[0]?.content?.parts?.[0]?.text ||
-      'متأسفانه در حال حاضر امکان دریافت تحلیل وجود ندارد. لطفاً کمی بعد دوباره تلاش کنید.';
+      `خطای گوگل: ${aiData?.error?.message || JSON.stringify(aiData)}`;
+
 
     await sendTelegramMessage(chatId, analysis);
     return res.status(200).json({ ok: true });
