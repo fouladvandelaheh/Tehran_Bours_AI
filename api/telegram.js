@@ -43,7 +43,6 @@ module.exports = async function handler(req, res) {
       body: JSON.stringify(payload),
     });
 
-    // اگر به هر دلیلی تگ‌های HTML خطا داد، پیام را به‌صورت ساده بفرست
     if (!tgRes.ok) {
       delete payload.parse_mode;
       await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
@@ -66,13 +65,12 @@ module.exports = async function handler(req, res) {
     let chatId = null;
     let userText = '';
 
-    // تشخیص پیام متنی معمولی یا کلیک روی دکمه شیشه‌ای
+    // تشخیص پیام متنی یا کلیک روی دکمه شیشه‌ای
     if (req.body?.callback_query) {
       const cb = req.body.callback_query;
       chatId = cb.message.chat.id;
       userText = cb.data.trim();
 
-      // برداشتن حالت لودینگ از روی دکمه شیشه‌ای
       await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -89,7 +87,7 @@ module.exports = async function handler(req, res) {
     if (userText === '/start') {
       await sendTelegramMessage(
         chatId,
-        '<b>سلام! به بورس‌یار هوشمند خوش آمدید 📊</b>\n\nنام نماد مورد نظرتان در بورس تهران را بنویسید یا یکی از نمادهای پرطرفدار زیر را انتخاب کنید تا <b>قیمت لحظه‌ای و تحلیل تابلوخوانی</b> آن را دریافت کنید:'
+        '<b>سلام! به بورس‌یار هوشمند خوش آمدید 📊</b>\n\nبرای دریافت قیمت لحظه‌ای و تحلیل تابلوخوانی، <b>فقط نام نماد</b> را بفرستید (مثلاً: <code>فولاد</code> یا <code>خودرو</code>) و کلمه اضافه‌ای کنارش ننویسید.\n\nیا یکی از نمادهای پرطرفدار زیر را انتخاب کنید:'
       );
       return res.status(200).json({ ok: true });
     }
@@ -100,7 +98,6 @@ module.exports = async function handler(req, res) {
 
     // ۱. دریافت اطلاعات لحظه‌ای از BrsApi
     let stockData = null;
-    let debugInfo = '';
 
     try {
       const now = Date.now();
@@ -123,11 +120,7 @@ module.exports = async function handler(req, res) {
           if (Array.isArray(parsed)) {
             cachedSymbols = parsed;
             lastFetchTime = now;
-          } else {
-            debugInfo = `پاسخ BrsApi نامعتبر بود.`;
           }
-        } else {
-          debugInfo = `کد خطای BrsApi: ${brsRes.status}`;
         }
       }
 
@@ -136,23 +129,20 @@ module.exports = async function handler(req, res) {
         stockData = cachedSymbols.find(
           (item) => normalizePersian(item.l18 || item.symbol) === target
         );
-        if (!stockData) {
-          debugInfo = `نماد در لیست بورس پیدا نشد.`;
-        }
       }
     } catch (brsErr) {
-      debugInfo = `خطای اتصال به سرور بورس: ${brsErr.message}`;
+      console.error('BrsApi Error:', brsErr);
     }
 
     if (!stockData) {
       await sendTelegramMessage(
         chatId,
-        `❌ نماد <b>«${userText}»</b> پیدا نشد.\nلطفاً نام نماد را دقیق وارد کنید یا از دکمه‌های زیر استفاده کنید.\n\n<i>جزئیات: ${debugInfo}</i>`
+        `❌ نماد <b>«${userText}»</b> پیدا نشد.\nلطفاً <b>فقط نام نماد</b> را بدون کلمات اضافه وارد کنید (مثلاً: <code>فولاد</code>) یا از دکمه‌های زیر استفاده کنید.`
       );
       return res.status(200).json({ ok: true });
     }
 
-    // ۲. ارسال دیتای لحظه‌ای به Gemini با فرمت HTML برای زیبایی در تلگرام
+    // ۲. ارسال دیتای لحظه‌ای به Gemini با فرمت HTML
     const prompt = `تو یک تحلیل‌گر حرفه‌ای بورس تهران هستی. اطلاعات لحظه‌ای تابلوی نماد «${stockData.l18}» (${stockData.l30}) به شرح زیر است:
 ${JSON.stringify(stockData)}
 
