@@ -141,13 +141,18 @@ ${codalSummaryForAi}
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              maxOutputTokens: 1500,
+              temperature: 0.4,
+            },
           }),
         }
       );
 
       const aiData = await aiResponse.json();
+      const parts = aiData?.candidates?.[0]?.content?.parts || [];
       const analysis =
-        aiData?.candidates?.[0]?.content?.parts?.[0]?.text ||
+        parts.map((p) => p.text || '').join('\n').trim() ||
         'در حال حاضر امکان دریافت تحلیل هوش مصنوعی وجود ندارد.';
 
       return res.status(200).json({
