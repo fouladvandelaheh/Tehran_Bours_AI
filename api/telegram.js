@@ -49,10 +49,13 @@ export default async function handler(req, res) {
     }
 
     // ۱. دریافت اطلاعات لحظه‌ای از BrsApi
+    // ۱. دریافت اطلاعات لحظه‌ای از BrsApi
     let stockData = null;
+    let debugInfo = '';
+
     try {
       const brsRes = await fetch(
-        `https://Api.BrsApi.ir/Tsetmc/AllSymbols.php?key=${brsKey}&type=1`,
+        `https://BrsApi.ir/Api/Tsetmc/AllSymbols.php?key=${brsKey}&type=1`,
         {
           headers: {
             'User-Agent':
@@ -62,21 +65,35 @@ export default async function handler(req, res) {
         }
       );
 
+      const rawText = await brsRes.text();
       if (brsRes.ok) {
-        const allSymbols = await brsRes.json();
+        const allSymbols = JSON.parse(rawText);
         const target = normalizePersian(userText);
         if (Array.isArray(allSymbols)) {
           stockData = allSymbols.find(
-            (item) => normalizePersian(item.l18) === target
+            (item) => normalizePersian(item.l18 || item.symbol) === target
           );
+          if (!stockData) {
+            debugInfo = `تعداد نمادها: ${allSymbols.length} | نمونه اول: ${JSON.stringify(allSymbols[0]).slice(0, 150)}`;
+          }
+        } else {
+          debugInfo = `پاسخ آرایه نبود: ${rawText.slice(0, 200)}`;
         }
+      } else {
+        debugInfo = `کد خطا: ${brsRes.status} | متن: ${rawText.slice(0, 200)}`;
       }
     } catch (brsErr) {
-      console.error('BrsApi Error:', brsErr);
+      debugInfo = `خطای اتصال: ${brsErr.message}`;
     }
 
-    // اگر نماد در بورس پیدا نشد
     if (!stockData) {
+      await sendTelegramMessage(
+        chatId,
+        `نماد «${userText}» پیدا نشد.\n\nوضعیت BrsApi:\n${debugInfo}`
+      );
+      return res.status(200).json({ ok: true });
+    }
+
       await sendTelegramMessage(
         chatId,
         `نماد «${userText}» در لیست لحظه‌ای بورس پیدا نشد. لطفاً نام نماد را دقیق وارد کنید (مثلاً: فولاد، خودرو، شپنا).`
