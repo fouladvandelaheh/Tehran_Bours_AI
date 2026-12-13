@@ -1,3 +1,7 @@
+// حافظه موقت برای افزایش سرعت و جلوگیری از دانلود تکراری
+let cachedSymbols = null;
+let lastFetchTime = 0;
+
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(200).send('Bot is running');
@@ -5,6 +9,7 @@ module.exports = async function handler(req, res) {
 
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const geminiKey = process.env.GEMINI_API_KEY;
+  const brsKey = process.env.BRSAPI_KEY;
 
   async function sendTelegramMessage(chatId, text) {
     await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
@@ -17,6 +22,14 @@ module.exports = async function handler(req, res) {
     });
   }
 
+  function normalizePersian(str) {
+    return String(str || '')
+      .replace(/ي/g, 'ی')
+      .replace(/ك/g, 'ک')
+      .replace(/\s+/g, '')
+      .trim();
+  }
+
   try {
     const message = req.body?.message;
     if (!message || !message.text) {
@@ -26,25 +39,81 @@ module.exports = async function handler(req, res) {
     const chatId = message.chat.id;
     let userText = message.text.trim();
 
-    // پاسخ به دستور /start
     if (userText === '/start') {
       await sendTelegramMessage(
         chatId,
-        'سلام! به بورس‌یار هوشمند خوش آمدید 📊\n\nنام نماد مورد نظرتان در بورس تهران را بفرستید (مثلاً: فولاد، شستا، خودرو) تا آخرین قیمت و تحلیل هوش مصنوعی آن را دریافت کنید.'
+        'سلام! به بورس‌یار هوشمند خوش آمدید 📊\n\nنام نماد مورد نظرتان در بورس تهران را بفرستید (مثلاً: فولاد، شستا، خودرو) تا قیمت لحظه‌ای امروز و تحلیل آن را دریافت کنید.'
       );
       return res.status(200).json({ ok: true });
     }
 
-    // اگر کاربر از دکمه‌های سایت وارد ربات شد
     if (userText.startsWith('/start ')) {
       userText = decodeURIComponent(userText.replace('/start ', '').trim());
     }
 
-    // درخواست تحلیل به همراه جست‌وجوی گوگل برای پیدا کردن قیمت روز
-    const prompt = `تو یک دستیار هوشمند تحلیل بورس تهران هستی. کاربر درباره نماد "${userText}" سوال پرسیده است.
-ابتدا آخرین قیمت معامله یا قیمت پایانی این نماد در بورس تهران (به ریال) را در اینترنت جست‌وجو کن و دقیقاً با ذکر تاریخ آن، در خط اول بنویس.
-سپس یک تحلیل کوتاه، خوانا و ساختاریافته به زبان فارسی (حداکثر در ۷ خط) شامل وضعیت اخیر سهم، جایگاه شرکت در صنعت و نکات مهم تابلوخوانی و بنیادی بنویس.
-در انتها یادآوری کن که این متن صرفاً آموزشی است و سیگنال خرید یا فروش نیست.`;
+    // ۱. دریافت اطلاعات لحظه‌ای از BrsApi (با کش ۵ دقیقه‌ای)
+    let stockData = null;
+    let debugInfo = '';
+
+    try {
+      const now = Date.now();
+      if (!cachedSymbols || now - lastFetchTime > 5 * 60 * 1000) {
+        const brsRes = await fetch(
+          `https://Api.BrsApi.ir/Tsetmc/AllSymbols.php?key=${brsKey}&type=1`,
+          {
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+              Accept: 'application/json, text/plain, */*',
+            },
+            signal: AbortSignal.timeout(6000),
+          }
+        );
+
+        const rawText = await brsRes.text();
+        if (brsRes.ok) {
+          const parsed = JSON.parse(rawText);
+          if (Array.isArray(parsed)) {
+            cachedSymbols = parsed;
+            lastFetchTime = now;
+          } else {
+            debugInfo = `پاسخ BrsApi آرایه نبود: ${rawText.slice(0, 150)}`;
+          }
+        } else {
+          debugInfo = `کد خطای BrsApi: ${brsRes.status}`;
+        }
+      }
+
+      if (cachedSymbols) {
+        const target = normalizePersian(userText);
+        stockData = cachedSymbols.find(
+          (item) => normalizePersian(item.l18 || item.symbol) === target
+        );
+        if (!stockData) {
+          debugInfo = `نماد در لیست ${cachedSymbols.length} تایی پیدا نشد.`;
+        }
+      }
+    } catch (brsErr) {
+      debugInfo = `خطای اتصال به BrsApi: ${brsErr.message}`;
+    }
+
+    if (!stockData) {
+      await sendTelegramMessage(
+        chatId,
+        `نماد «${userText}» پیدا نشد یا دریافت قیمت لحظه‌ای با خطا مواجه شد.\n\nجزئیات: ${debugInfo}`
+      );
+      return res.status(200).json({ ok: true });
+    }
+
+    // ۲. ارسال اعداد لحظه‌ای امروز به Gemini برای تحلیل
+    const prompt = `تو یک تحلیل‌گر حرفه‌ای بورس تهران هستی. اطلاعات لحظه‌ای و به‌روزِ تابلوی نماد «${stockData.l18}» (${stockData.l30}) به شرح زیر است:
+${JSON.stringify(stockData)}
+
+فقط بر اساس همین اعداد واقعی، یک گزارش فارسی، خوانا و ساختاریافته (حداکثر در ۸ خط) بنویس شامل:
+- قیمت آخرین معامله (pl)، قیمت پایانی (pc) و درصد تغییرات آن‌ها به ریال.
+- حجم معاملات (tvol) و تحلیل کوتاه تابلوخوانی (قدرت خریدار/فروشنده حقیقی و حقوقی).
+- جمع‌بندی کوتاه از وضعیت امروز سهم.
+قوانین: هیچ توضیح اضافه‌ای داخل پرانتز ننویس و در انتها فقط در یک خط یادآوری کن که این متن صرفاً آموزشی است و سیگنال خرید یا فروش نیست.`;
 
     const aiResponse = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${geminiKey}`,
@@ -53,7 +122,6 @@ module.exports = async function handler(req, res) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-        
         }),
       }
     );
