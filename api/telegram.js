@@ -5,8 +5,8 @@ export default async function handler(req, res) {
 
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const geminiKey = process.env.GEMINI_API_KEY;
+  const brsKey = process.env.BRSAPI_KEY;
 
-  // تابع کمکی برای ارسال پیام به تلگرام
   async function sendTelegramMessage(chatId, text) {
     await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST',
@@ -18,6 +18,15 @@ export default async function handler(req, res) {
     });
   }
 
+  // یکسان‌سازی حروف فارسی و عربی برای جست‌وجوی دقیق نماد
+  function normalizePersian(str) {
+    return String(str || '')
+      .replace(/ي/g, 'ی')
+      .replace(/ك/g, 'ک')
+      .replace(/\s+/g, '')
+      .trim();
+  }
+
   try {
     const message = req.body.message;
     if (!message || !message.text) {
@@ -27,23 +36,62 @@ export default async function handler(req, res) {
     const chatId = message.chat.id;
     let userText = message.text.trim();
 
-    // اگر کاربر فقط /start زد، پیام خوش‌آمدگویی بفرست
     if (userText === '/start') {
       await sendTelegramMessage(
         chatId,
-        'سلام! به بورس‌یار هوشمند خوش آمدید 📊\n\nنام نماد مورد نظرتان در بورس تهران را بفرستید (مثلاً: فولاد، شستا، خودرو) تا تحلیل هوش مصنوعی آن را دریافت کنید.'
+        'سلام! به بورس‌یار هوشمند خوش آمدید 📊\n\nنام نماد مورد نظرتان در بورس تهران را بفرستید (مثلاً: فولاد، شستا، خودرو) تا قیمت لحظه‌ای و تحلیل هوش مصنوعی آن را دریافت کنید.'
       );
       return res.status(200).json({ ok: true });
     }
 
-    // اگر کاربر از دکمه‌های سایت آمد (مثلاً /start فولاد)
     if (userText.startsWith('/start ')) {
       userText = decodeURIComponent(userText.replace('/start ', '').trim());
     }
 
-    // درخواست تحلیل از هوش مصنوعی Gemini
-    const prompt = `تو یک دستیار هوشمند تحلیل بورس تهران هستی. کاربر درباره نماد یا موضوع "${userText}" سوال پرسیده است.
-یک تحلیل کوتاه، ساختاریافته و خوانا به زبان فارسی (حداکثر در ۸ خط) شامل معرفی کوتاه شرکت، جایگاه در صنعت و نکات مهمی که سرمایه‌گذار باید در تابلوخوانی و بنیادی بررسی کند بنویس.
+    // ۱. دریافت اطلاعات لحظه‌ای از BrsApi
+    let stockData = null;
+    try {
+      const brsRes = await fetch(
+        `https://Api.BrsApi.ir/Tsetmc/AllSymbols.php?key=${brsKey}&type=1`,
+        {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            Accept: 'application/json, text/plain, */*',
+          },
+        }
+      );
+
+      if (brsRes.ok) {
+        const allSymbols = await brsRes.json();
+        const target = normalizePersian(userText);
+        if (Array.isArray(allSymbols)) {
+          stockData = allSymbols.find(
+            (item) => normalizePersian(item.l18) === target
+          );
+        }
+      }
+    } catch (brsErr) {
+      console.error('BrsApi Error:', brsErr);
+    }
+
+    // اگر نماد در بورس پیدا نشد
+    if (!stockData) {
+      await sendTelegramMessage(
+        chatId,
+        `نماد «${userText}» در لیست لحظه‌ای بورس پیدا نشد. لطفاً نام نماد را دقیق وارد کنید (مثلاً: فولاد، خودرو، شپنا).`
+      );
+      return res.status(200).json({ ok: true });
+    }
+
+    // ۲. ارسال دیتای دقیق تابلوی سهم به Gemini برای تحلیل
+    const prompt = `تو یک تحلیل‌گر حرفه‌ای بورس تهران هستی. اطلاعات لحظه‌ای تابلوی نماد «${stockData.l18}» (${stockData.l30}) از سایت TSETMC به شرح زیر است:
+${JSON.stringify(stockData)}
+
+بر اساس همین اعداد واقعی، یک گزارش فارسی، خوانا و ساختاریافته (حداکثر در ۱۰ خط) بنویس که شامل موارد زیر باشد:
+1. قیمت آخرین معامله (pl)، قیمت پایانی (pc)، درصد تغییرات و زمان آخرین آپدیت (time) به ریال.
+2. وضعیت حجم معاملات (tvol) و تحلیل کوتاه تابلوخوانی (نسبت خرید و فروش حقیقی و حقوقی و صف خرید/فروش اگر وجود دارد).
+3. یک جمع‌بندی کوتاه و شفاف از وضعیت امروز سهم.
 در انتها یادآوری کن که این متن صرفاً آموزشی است و سیگنال خرید یا فروش نیست.`;
 
     const aiResponse = await fetch(
@@ -61,7 +109,6 @@ export default async function handler(req, res) {
     const analysis =
       aiData?.candidates?.[0]?.content?.parts?.[0]?.text ||
       `خطای گوگل: ${aiData?.error?.message || JSON.stringify(aiData)}`;
-
 
     await sendTelegramMessage(chatId, analysis);
     return res.status(200).json({ ok: true });
