@@ -53,7 +53,7 @@ export default async function handler(req, res) {
 
     try {
       const brsRes = await fetch(
-        `https://BrsApi.ir/Api/Tsetmc/AllSymbols.php?key=${brsKey}&type=1`,
+        `https://Api.BrsApi.ir/Tsetmc/AllSymbols.php?key=${brsKey}&type=1`
         {
           headers: {
             'User-Agent':
