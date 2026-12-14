@@ -114,7 +114,7 @@ def http_get(
     url: str,
     headers: Optional[Dict[str, str]] = None,
     timeout: int = 20,
-    retries: int = 2,
+    retries: int = 4,
 ) -> str:
     req_headers = {
         "User-Agent": USER_AGENT,
@@ -136,10 +136,24 @@ def http_get(
                 if resp.headers.get("Content-Encoding", "").lower() == "gzip":
                     raw = gzip.decompress(raw)
                 return raw.decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as err:
+            last_err = err
+            if attempt < retries:
+                if err.code == 429:
+                    wait_sec = 20 * (attempt + 1)
+                    print(f"    ⏳ محدودیت موقت کدال (429)؛ مکث {wait_sec} ثانیه و تلاش مجدد...")
+                    time.sleep(wait_sec)
+                elif err.code >= 500:
+                    time.sleep(3 * (attempt + 1))
+                else:
+                    break
         except Exception as err:
             last_err = err
             if attempt < retries:
-                time.sleep(1.2 * (attempt + 1))
+                wait_sec = 4 * (attempt + 1)
+                if "nodename" in str(err).lower() or "timed out" in str(err).lower():
+                    print(f"    🌐 اختلال موقت شبکه/DNS؛ مکث {wait_sec} ثانیه و تلاش مجدد...")
+                time.sleep(wait_sec)
 
     raise RuntimeError(f"خطا در دریافت {url}: {last_err}")
 
@@ -539,12 +553,12 @@ def fetch_symbol_financials(
     symbol: str,
     months_limit: int = 6,
     quarters_limit: int = 4,
-    delay: float = 0.7,
+    delay: float = 1.5,
 ) -> List[Dict[str, Any]]:
     rows: List[Dict[str, Any]] = []
 
-    # ۱. استخراج گزارش‌های فعالیت ماهانه (ن-۳۰)
-    monthly_letters = search_codal_letters(symbol, "ن-۳۰", page_limit=2)
+    # ۱. استخراج گزارش‌های فعالیت ماهانه (ن-۳۰) — صفحه ۱ شامل ۲۰ اطلاعیه آخر است
+    monthly_letters = search_codal_letters(symbol, "ن-۳۰", page_limit=1)
     by_month: Dict[Tuple[int, int], Dict[str, Any]] = {}
 
     for letter in monthly_letters:
@@ -590,7 +604,8 @@ def fetch_symbol_financials(
     rows.extend(monthly_records)
 
     # ۲. استخراج صورت‌های مالی میاندوره‌ای (ن-۱۰)
-    interim_letters = search_codal_letters(symbol, "ن-۱۰", page_limit=2)
+    time.sleep(delay)
+    interim_letters = search_codal_letters(symbol, "ن-۱۰", page_limit=1)
     by_period: Dict[Tuple[int, int, int], Dict[str, Any]] = {}
 
     for letter in interim_letters:
@@ -682,6 +697,25 @@ def fetch_symbol_financials(
         rows.append(rec)
 
     return rows
+
+
+def check_supabase_access(supabase_url: str, supabase_key: str) -> Tuple[bool, str]:
+    base = urllib.parse.urlsplit(supabase_url.strip())
+    origin = f"{base.scheme}://{base.netloc}"
+    headers: Dict[str, str] = {"apikey": supabase_key}
+    if not supabase_key.startswith("sb_"):
+        headers["Authorization"] = f"Bearer {supabase_key}"
+
+    test_url = f"{origin}/rest/v1/financial_reports?select=symbol&limit=1"
+    try:
+        req = urllib.request.Request(test_url, headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=15):
+            return (True, "")
+    except urllib.error.HTTPError as err:
+        body = err.read().decode("utf-8", errors="replace")
+        return (False, f"HTTP {err.code}: {body}")
+    except Exception as err:
+        return (False, str(err))
 
 
 def upload_to_supabase(
@@ -805,7 +839,7 @@ def main() -> int:
     parser.add_argument("--sql", type=str, help="مسیر ذخیره خروجی به صورت فایل SQL آماده")
     parser.add_argument("--months", type=int, default=6, help="تعداد ماه‌های گزارش فعالیت ماهانه (پیش‌فرض: 6)")
     parser.add_argument("--quarters", type=int, default=4, help="تعداد فصل‌های صورت سود و زیان (پیش‌فرض: 4)")
-    parser.add_argument("--delay", type=float, default=0.7, help="مکث بین درخواست‌ها به ثانیه برای جلوگیری از بلاک کدال (پیش‌فرض: 0.7)")
+    parser.add_argument("--delay", type=float, default=1.5, help="مکث بین درخواست‌ها به ثانیه برای جلوگیری از بلاک کدال (پیش‌فرض: 1.5)")
     parser.add_argument("--resume", action="store_true", help="ادامه از آخرین نماد همگام‌سازی‌شده")
     parser.add_argument("--env-file", type=str, default=".env", help="مسیر فایل .env اختیاری")
 
@@ -826,6 +860,18 @@ def main() -> int:
     if args.supabase and (not supabase_url or not supabase_key):
         print("❌ برای آپلود مستقیم به Supabase باید متغیرهای SUPABASE_URL و SUPABASE_SERVICE_ROLE_KEY (یا SUPABASE_ANON_KEY) تنظیم شوند.")
         return 1
+
+    if args.supabase:
+        print("🔐 در حال بررسی دسترسی به جدول financial_reports در Supabase...")
+        ok_supa, supa_err = check_supabase_access(supabase_url, supabase_key)
+        if not ok_supa:
+            print(f"❌ خطای دسترسی Supabase: {supa_err}")
+            if "42501" in supa_err or "permission denied" in supa_err:
+                print("💡 این دو خط را یک‌بار در Supabase SQL Editor اجرا کنید و دوباره تلاش کنید:")
+                print("   GRANT SELECT, INSERT, UPDATE, DELETE ON public.financial_reports TO service_role;")
+                print("   GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;")
+            return 3
+        print("✅ دسترسی Supabase تایید شد.")
 
     print("🔍 در حال بررسی اتصال به سامانه کدال (codal.ir)...")
     if not check_codal_connectivity():
@@ -877,6 +923,8 @@ def main() -> int:
                 done_set.add(sym)
                 state["completed"] = sorted(done_set)
                 save_state(state)
+            if i < len(queue):
+                time.sleep(args.delay)
         except KeyboardInterrupt:
             print("\n⏸ عملیات توسط کاربر متوقف شد. برای ادامه از همین نقطه با --resume اجرا کنید.")
             break

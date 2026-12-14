@@ -37,3 +37,9 @@ END $$;
 -- ایندکس برای سرعت بالای خواندن نمودارها در سایت
 CREATE INDEX IF NOT EXISTS idx_financial_reports_symbol_order
   ON public.financial_reports (symbol, sort_order);
+
+-- دسترسی خواندن/نوشتن برای کلید Secret (service_role) جهت همگام‌سازی خودکار کدال
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.financial_reports TO service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;
+-- دسترسی خواندن عمومی برای نمایش نمودارها در سایت (anon)
+GRANT SELECT ON public.financial_reports TO anon;
