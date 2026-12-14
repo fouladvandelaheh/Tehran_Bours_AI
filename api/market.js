@@ -10,11 +10,51 @@ function normalizePersian(str) {
     .trim();
 }
 
+function toNum(val, fallback = 0) {
+  if (val === null || val === undefined || val === '') return fallback;
+  const n = Number(String(val).replace(/,/g, '').trim());
+  return Number.isFinite(n) ? n : fallback;
+}
+
 function formatStockItem(item) {
-  const pl = Number(item.pl ?? item.last_price ?? 0);
-  const pc = Number(item.pc ?? item.close_price ?? 0);
-  const pcp = Number(item.pcp ?? item.plp ?? 0);
-  const tvol = Number(item.tvol ?? item.volume ?? 0);
+  const pl = toNum(item.pl ?? item.last_price);
+  const pc = toNum(item.pc ?? item.close_price);
+  const pcp = toNum(item.pcp ?? item.plp);
+  const plp = toNum(item.plp ?? item.pcp);
+  const tvol = toNum(item.tvol ?? item.volume);
+  const tval = toNum(item.tval ?? item.value);
+  const tno = toNum(item.tno ?? item.count);
+  const pf = toNum(item.pf ?? item.open_price);
+  const py = toNum(item.py ?? item.yesterday_price);
+  const pmin = toNum(item.pmin ?? item.min_price);
+  const pmax = toNum(item.pmax ?? item.max_price);
+  const eps = item.eps !== undefined && item.eps !== null && item.eps !== '' ? toNum(item.eps, null) : null;
+  const pe = item.pe !== undefined && item.pe !== null && item.pe !== '' ? toNum(item.pe, null) : null;
+
+  const buyIVol = toNum(
+    item.Buy_I_Volume ?? item.buy_i_volume ?? item.buy_i_vol ?? item.bvol_i ?? item.b_i_vol
+  );
+  const buyNVol = toNum(
+    item.Buy_N_Volume ?? item.buy_n_volume ?? item.buy_n_vol ?? item.bvol_n ?? item.b_n_vol
+  );
+  const sellIVol = toNum(
+    item.Sell_I_Volume ?? item.sell_i_volume ?? item.sell_i_vol ?? item.svol_i ?? item.s_i_vol
+  );
+  const sellNVol = toNum(
+    item.Sell_N_Volume ?? item.sell_n_volume ?? item.sell_n_vol ?? item.svol_n ?? item.s_n_vol
+  );
+  const buyICount = toNum(
+    item.Buy_CountI ?? item.buy_count_i ?? item.buy_i_count ?? item.bcount_i ?? item.b_i_count
+  );
+  const buyNCount = toNum(
+    item.Buy_CountN ?? item.buy_count_n ?? item.buy_n_count ?? item.bcount_n ?? item.b_n_count
+  );
+  const sellICount = toNum(
+    item.Sell_CountI ?? item.sell_count_i ?? item.sell_i_count ?? item.scount_i ?? item.s_i_count
+  );
+  const sellNCount = toNum(
+    item.Sell_CountN ?? item.sell_count_n ?? item.sell_n_count ?? item.scount_n ?? item.s_n_count
+  );
 
   return {
     symbol: item.l18 || item.symbol || '',
@@ -22,7 +62,26 @@ function formatStockItem(item) {
     pl,
     pc,
     pcp,
+    plp,
+    pf,
+    py,
+    pmin,
+    pmax,
     tvol,
+    tval,
+    tno,
+    eps,
+    pe,
+    clientType: {
+      buyIVol,
+      buyNVol,
+      sellIVol,
+      sellNVol,
+      buyICount,
+      buyNCount,
+      sellICount,
+      sellNCount,
+    },
     raw: item,
   };
 }
@@ -97,6 +156,21 @@ module.exports = async function handler(req, res) {
     const symbols = await getSymbols(brsKey);
     const querySymbol = (req.query?.symbol || '').trim();
 
+    // حالت ۰: لیست سبک تمام نمادهای بازار برای جست‌وجوی خودکار (Autocomplete)
+    if (req.query?.list === '1') {
+      res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
+      const compact = symbols
+        .filter((item) => item && (item.l18 || item.symbol))
+        .map((item) => ({
+          s: item.l18 || item.symbol,
+          n: item.l30 || item.name || '',
+        }));
+      return res.status(200).json({
+        total: compact.length,
+        symbols: compact,
+      });
+    }
+
     // حالت ۱: تحلیل کامل نماد (تابلوخوانی + کدال)
     if (querySymbol) {
       const target = normalizePersian(querySymbol);
@@ -162,7 +236,17 @@ ${codalSummaryForAi}
           pl: stock.pl,
           pc: stock.pc,
           pcp: stock.pcp,
+          plp: stock.plp,
+          pf: stock.pf,
+          py: stock.py,
+          pmin: stock.pmin,
+          pmax: stock.pmax,
           tvol: stock.tvol,
+          tval: stock.tval,
+          tno: stock.tno,
+          eps: stock.eps,
+          pe: stock.pe,
+          clientType: stock.clientType,
         },
         codal: codalList,
         analysis,
@@ -192,6 +276,7 @@ ${codalSummaryForAi}
 
     return res.status(200).json({
       updatedAt: new Date().toISOString(),
+      totalSymbols: symbols.length,
       featured,
     });
   } catch (err) {

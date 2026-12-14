@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>بورس‌یار هوشمند | قیمت لحظه‌ای، کدال و تحلیل هوش مصنوعی بورس تهران</title>
-  <meta name="description" content="مشاهده قیمت لحظه‌ای، اطلاعیه‌های کدال، نمودار تولید و فروش و تحلیل هوش مصنوعی نمادهای بورس تهران." />
+  <title>بورس‌یار هوشمند | قیمت لحظه‌ای، کدال، نمودارها و تحلیل هوش مصنوعی بورس تهران</title>
+  <meta name="description" content="مشاهده قیمت لحظه‌ای، نمودار قیمت و حجم، تابلوخوانی حقیقی و حقوقی، نمودار تولید و فروش ماهانه، سود و زیان فصلی، اطلاعیه‌های کدال و تحلیل هوش مصنوعی تمام نمادهای بورس تهران." />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -97,10 +97,10 @@
     <section id="ai-box" class="relative overflow-hidden py-14 md:py-20 px-4">
       <div class="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.14),transparent_45%),radial-gradient(circle_at_bottom_left,rgba(56,189,248,0.14),transparent_45%)] pointer-events-none"></div>
 
-      <div class="max-w-4xl mx-auto text-center relative z-10">
+      <div class="max-w-5xl mx-auto text-center relative z-10">
         <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 mb-5">
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          متصل به تابلوی لحظه‌ای بورس + کدال + نمودارهای بنیادی
+          <span id="heroBadgeText">متصل به تابلوی لحظه‌ای تمام نمادهای بورس + کدال + نمودارهای قیمتی و بنیادی</span>
         </span>
 
         <h2 class="text-3xl md:text-5xl font-extrabold leading-tight mb-5">
@@ -108,14 +108,21 @@
         </h2>
 
         <p class="text-slate-300 text-sm md:text-base max-w-2xl mx-auto leading-relaxed mb-8">
-          فقط نام نماد مورد نظرتان را وارد کنید تا قیمت لحظه‌ای، نمودار تولید و فروش، سود و زیان فصلی، اطلاعیه‌های کدال و تحلیل هوش مصنوعی را ببینید.
+          فقط نام نماد مورد نظرتان را وارد کنید تا قیمت لحظه‌ای، نمودار قیمت و حجم، تابلوخوانی حقیقی و حقوقی، نمودار تولید و فروش ماهانه، سود و زیان فصلی، اطلاعیه‌های کدال و تحلیل هوش مصنوعی را ببینید.
         </p>
 
         <!-- باکس تحلیل مستقیم -->
-        <div class="glass rounded-3xl p-4 sm:p-6 shadow-2xl text-right max-w-4xl mx-auto">
+        <div class="glass rounded-3xl p-4 sm:p-6 shadow-2xl text-right max-w-5xl mx-auto">
           <form id="analyzeForm" class="flex flex-col sm:flex-row gap-3">
-            <input id="symbolInput" type="text" required placeholder="نام نماد را بنویسید (مثلاً: فولاد، خودرو، شستا)..."
-                   class="flex-1 bg-slate-900/95 border border-slate-700 focus:border-emerald-400 rounded-2xl px-5 py-3.5 text-sm md:text-base text-white placeholder-slate-400 outline-none transition" />
+            <div class="relative flex-1">
+              <input id="symbolInput" type="text" autocomplete="off" required
+                     placeholder="نام نماد یا شرکت را بنویسید (مثلاً: فولاد، خودرو، شستا، فملی)..."
+                     class="w-full bg-slate-900/95 border border-slate-700 focus:border-emerald-400 rounded-2xl px-5 py-3.5 text-sm md:text-base text-white placeholder-slate-400 outline-none transition" />
+              <!-- لیست پیشنهاد خودکار تمام نمادها -->
+              <div id="symbolSuggestions"
+                   class="hidden absolute right-0 left-0 top-full mt-2 z-40 max-h-64 overflow-y-auto rounded-2xl bg-slate-950/95 border border-slate-700/90 shadow-2xl divide-y divide-slate-800/80 backdrop-blur-md">
+              </div>
+            </div>
             <button id="analyzeBtn" type="submit"
                     class="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-sky-500 hover:from-emerald-400 hover:to-sky-400 text-slate-950 font-extrabold px-6 py-3.5 rounded-2xl transition shadow-lg shadow-emerald-500/20 disabled:opacity-60">
               <span>تحلیل هوشمند</span>
@@ -126,20 +133,25 @@
           </form>
 
           <!-- انتخاب سریع نمادها -->
-          <div class="flex flex-wrap items-center gap-2 mt-4 text-xs">
-            <span class="text-slate-400">جست‌وجوی سریع:</span>
-            <button type="button" onclick="quickAnalyze('فولاد')" class="px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition">فولاد (دارای نمودار)</button>
-            <button type="button" onclick="quickAnalyze('خودرو')" class="px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition">خودرو</button>
-            <button type="button" onclick="quickAnalyze('شستا')" class="px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition">شستا</button>
-            <button type="button" onclick="quickAnalyze('فملی')" class="px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition">فملی</button>
-            <button type="button" onclick="quickAnalyze('شپنا')" class="px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition">شپنا</button>
-            <button type="button" onclick="quickAnalyze('وبملت')" class="px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition">وبملت</button>
+          <div class="flex flex-wrap items-center justify-between gap-2 mt-4 text-xs">
+            <div id="quickSymbolsBar" class="flex flex-wrap items-center gap-2">
+              <span class="text-slate-400">جست‌وجوی سریع:</span>
+              <button type="button" data-quick-symbol="فولاد" onclick="quickAnalyze('فولاد')" class="quick-btn px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition inline-flex items-center gap-1.5">فولاد</button>
+              <button type="button" data-quick-symbol="خودرو" onclick="quickAnalyze('خودرو')" class="quick-btn px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition inline-flex items-center gap-1.5">خودرو</button>
+              <button type="button" data-quick-symbol="شستا" onclick="quickAnalyze('شستا')" class="quick-btn px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition inline-flex items-center gap-1.5">شستا</button>
+              <button type="button" data-quick-symbol="فملی" onclick="quickAnalyze('فملی')" class="quick-btn px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition inline-flex items-center gap-1.5">فملی</button>
+              <button type="button" data-quick-symbol="شپنا" onclick="quickAnalyze('شپنا')" class="quick-btn px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition inline-flex items-center gap-1.5">شپنا</button>
+              <button type="button" data-quick-symbol="وبملت" onclick="quickAnalyze('وبملت')" class="quick-btn px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition inline-flex items-center gap-1.5">وبملت</button>
+              <button type="button" data-quick-symbol="خساپا" onclick="quickAnalyze('خساپا')" class="quick-btn px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition inline-flex items-center gap-1.5">خساپا</button>
+              <button type="button" data-quick-symbol="وتجارت" onclick="quickAnalyze('وتجارت')" class="quick-btn px-3 py-1 rounded-lg bg-slate-800/80 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700/80 transition inline-flex items-center gap-1.5">وتجارت</button>
+            </div>
+            <span id="codalCoverageBadge" class="hidden text-[11px] text-emerald-300/90 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-lg"></span>
           </div>
 
           <!-- وضعیت لودینگ -->
           <div id="analysisLoading" class="hidden mt-6 p-6 rounded-2xl bg-slate-900/80 border border-slate-800 text-center">
             <div class="w-8 h-8 border-4 border-emerald-400 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
-            <p class="text-sm text-slate-300">در حال دریافت قیمت لحظه‌ای، اطلاعیه‌های کدال و نمودارهای مالی...</p>
+            <p class="text-sm text-slate-300">در حال دریافت قیمت لحظه‌ای، تاریخچه معاملات، اطلاعیه‌های کدال و نمودارهای مالی...</p>
           </div>
 
           <!-- نمایش خطا -->
@@ -155,18 +167,31 @@
               <span id="resPercent" class="text-sm font-bold px-3 py-1.5 rounded-xl border" dir="ltr"></span>
             </div>
 
-            <div class="grid grid-cols-3 gap-3 text-center">
+            <!-- کارت‌های اطلاعات کلیدی تابلو -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-center">
               <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
                 <div class="text-[11px] text-slate-400 mb-1">آخرین معامله</div>
-                <div id="resPl" class="font-bold text-sm md:text-base text-white"></div>
+                <div id="resPl" class="font-bold text-sm text-white"></div>
               </div>
               <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
                 <div class="text-[11px] text-slate-400 mb-1">قیمت پایانی</div>
-                <div id="resPc" class="font-bold text-sm md:text-base text-white"></div>
+                <div id="resPc" class="font-bold text-sm text-white"></div>
               </div>
               <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
                 <div class="text-[11px] text-slate-400 mb-1">حجم معاملات</div>
-                <div id="resVol" class="font-bold text-sm md:text-base text-sky-400"></div>
+                <div id="resVol" class="font-bold text-sm text-sky-400"></div>
+              </div>
+              <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                <div class="text-[11px] text-slate-400 mb-1">ارزش معاملات</div>
+                <div id="resVal" class="font-bold text-sm text-emerald-400">-</div>
+              </div>
+              <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                <div class="text-[11px] text-slate-400 mb-1">بازه روز</div>
+                <div id="resRange" class="font-bold text-xs text-slate-200 mt-0.5" dir="ltr">-</div>
+              </div>
+              <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                <div class="text-[11px] text-slate-400 mb-1">P/E • EPS</div>
+                <div id="resPeEps" class="font-bold text-xs text-amber-300 mt-0.5" dir="ltr">-</div>
               </div>
             </div>
 
@@ -176,26 +201,74 @@
               <div id="resText" class="text-sm text-slate-200 leading-7 whitespace-pre-line"></div>
             </div>
 
-            <!-- بخش نمودارهای تولید، فروش و سود و زیان (دیتابیس Supabase) -->
-            <div id="chartsSection" class="hidden space-y-4">
-              <div class="flex items-center justify-between">
-                <div class="text-xs font-bold text-amber-400">📈 نمودارهای بنیادی (ذخیره‌شده از کدال):</div>
-                <span class="text-[11px] text-slate-400">ارقام فروش و سود: میلیارد تومان</span>
+            <!-- بخش ۱ نمودارها: روند قیمت و حجم + تابلوخوانی حقیقی و حقوقی (برای تمام نمادها) -->
+            <div id="marketChartsSection" class="hidden space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-xs font-bold text-sky-400">📉 نمودارهای تکنیکال و تابلوخوانی (زنده برای تمام نمادها):</div>
+                <div id="historyRangeControls" class="hidden inline-flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-xl p-1 text-[11px]">
+                  <button type="button" data-days="30" onclick="changeHistoryRange(30)" class="range-btn px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition">۱ ماهه</button>
+                  <button type="button" data-days="60" onclick="changeHistoryRange(60)" class="range-btn px-2.5 py-1 rounded-lg bg-sky-500/20 text-sky-300 font-bold transition">۳ ماهه</button>
+                  <button type="button" data-days="120" onclick="changeHistoryRange(120)" class="range-btn px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition">۶ ماهه</button>
+                </div>
               </div>
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div class="bg-slate-950/60 border border-slate-800 rounded-2xl p-4">
-                  <div class="text-xs font-semibold text-slate-300 mb-3 text-center">روند فروش و تولید ماهانه</div>
-                  <div class="relative h-60">
+
+              <div id="marketChartsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <!-- نمودار روند قیمت و حجم -->
+                <div id="priceHistoryCard" class="hidden bg-slate-950/60 border border-slate-800 rounded-2xl p-4">
+                  <div class="flex items-center justify-between mb-3">
+                    <div class="text-xs font-semibold text-slate-300">روند قیمت پایانی و حجم معاملات</div>
+                    <span id="priceRangeReturn" class="hidden text-[11px] font-bold px-2 py-0.5 rounded-lg border" dir="ltr"></span>
+                  </div>
+                  <div class="relative h-64">
+                    <canvas id="priceHistoryChart"></canvas>
+                  </div>
+                </div>
+
+                <!-- نمودار خرید و فروش حقیقی و حقوقی -->
+                <div id="clientTypeCard" class="hidden bg-slate-950/60 border border-slate-800 rounded-2xl p-4">
+                  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div class="text-xs font-semibold text-slate-300">حجم خرید و فروش حقیقی و حقوقی</div>
+                    <div id="clientTypeBadges" class="flex flex-wrap items-center gap-1.5 text-[10px]"></div>
+                  </div>
+                  <div class="relative h-64">
+                    <canvas id="clientTypeChart"></canvas>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- بخش ۲ نمودارها: نمودارهای بنیادی تولید، فروش و سود و زیان از کدال (دیتابیس Supabase) -->
+            <div id="chartsSection" class="hidden space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-xs font-bold text-amber-400">📈 نمودارهای بنیادی (ذخیره‌شده از کدال):</div>
+                <span class="text-[11px] text-slate-400">ارقام فروش، درآمد و سود: میلیارد تومان</span>
+              </div>
+              <div id="fundamentalChartsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div id="monthlyChartCard" class="hidden bg-slate-950/60 border border-slate-800 rounded-2xl p-4">
+                  <div id="monthlyChartTitle" class="text-xs font-semibold text-slate-300 mb-3 text-center">روند فروش و تولید ماهانه</div>
+                  <div class="relative h-64">
                     <canvas id="monthlyChart"></canvas>
                   </div>
                 </div>
-                <div class="bg-slate-950/60 border border-slate-800 rounded-2xl p-4">
+                <div id="quarterlyChartCard" class="hidden bg-slate-950/60 border border-slate-800 rounded-2xl p-4">
                   <div class="text-xs font-semibold text-slate-300 mb-3 text-center">روند درآمد و سود خالص فصلی</div>
-                  <div class="relative h-60">
+                  <div class="relative h-64">
                     <canvas id="quarterlyChart"></canvas>
                   </div>
                 </div>
               </div>
+            </div>
+
+            <!-- پیام وضعیت در صورت نبود دیتای بنیادی کدال برای این نماد در دیتابیس -->
+            <div id="chartsEmptyNotice" class="hidden bg-slate-950/40 border border-slate-800/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-400">
+              <div>
+                <span class="text-amber-400 font-bold">📈 نمودارهای بنیادی کدال:</span>
+                <span>اطلاعات تولید/فروش ماهانه و سود و زیان فصلی این نماد هنوز در دیتابیس کدال همگام‌سازی نشده است.</span>
+              </div>
+              <a id="codalDirectSearchLink" href="https://codal.ir/" target="_blank" rel="noopener noreferrer"
+                 class="shrink-0 text-center px-3 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/25 font-bold transition">
+                مشاهده در کدال ↗
+              </a>
             </div>
 
             <!-- بخش اطلاعیه‌های کدال -->
@@ -225,7 +298,7 @@
                 نمادهای شاخص‌ساز بازار
                 <span class="text-xs font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">زنده</span>
               </h3>
-              <p class="text-sm text-slate-400 mt-1">قیمت‌های واقعی از تابلوی بورس تهران؛ برای تحلیل روی هر نماد کلیک کنید</p>
+              <p class="text-sm text-slate-400 mt-1">قیمت‌های واقعی از تابلوی بورس تهران؛ برای مشاهده نمودارها و تحلیل روی هر نماد کلیک کنید</p>
             </div>
 
             <button onclick="loadLiveMarket()"
@@ -248,7 +321,7 @@
       <div class="max-w-5xl mx-auto">
         <div class="text-center mb-10">
           <h3 class="text-2xl md:text-3xl font-extrabold mb-2">بورس‌یار چطور کار می‌کند؟</h3>
-          <p class="text-slate-400 text-sm md:text-base">فرآیند ۳ مرحله‌ای از ورود نام نماد تا دریافت تحلیل هوشمند</p>
+          <p class="text-slate-400 text-sm md:text-base">فرآیند ۳ مرحله‌ای از ورود نام نماد تا دریافت نمودارها و تحلیل هوشمند</p>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -256,15 +329,15 @@
             <div class="w-11 h-11 rounded-xl bg-emerald-500/15 text-emerald-400 font-extrabold flex items-center justify-center mb-4">۱</div>
             <h4 class="font-bold text-lg mb-2">ارسال نام نماد</h4>
             <p class="text-slate-400 text-sm leading-relaxed">
-              کافی است در سایت یا ربات تلگرام فقط نام نماد (مثل «فولاد») را وارد کنید یا از دکمه‌های آماده انتخاب کنید.
+              کافی است نام هر نماد بورس تهران را جست‌وجو کنید یا از لیست پیشنهاد هوشمند و دکمه‌های آماده انتخاب کنید.
             </p>
           </div>
 
           <div class="glass rounded-2xl p-6">
             <div class="w-11 h-11 rounded-xl bg-sky-500/15 text-sky-400 font-extrabold flex items-center justify-center mb-4">۲</div>
-            <h4 class="font-bold text-lg mb-2">دریافت دیتای لحظه‌ای و کدال</h4>
+            <h4 class="font-bold text-lg mb-2">دریافت دیتای لحظه‌ای، نمودارها و کدال</h4>
             <p class="text-slate-400 text-sm leading-relaxed">
-              سیستم به‌صورت آنی آخرین قیمت معامله، حجم، آمار حقیقی و حقوقی، اطلاعیه‌های کدال و نمودارهای مالی را بارگذاری می‌کند.
+              سیستم به‌صورت آنی نمودار قیمت و حجم، نمودار حقیقی و حقوقی، گزارش‌های فروش ماهانه و سود فصلی کدال و اطلاعیه‌ها را بارگذاری می‌کند.
             </p>
           </div>
 
@@ -301,19 +374,59 @@
     Chart.defaults.font.family = 'Vazirmatn, sans-serif';
     Chart.defaults.color = '#94a3b8';
 
+    let priceHistoryChartInstance = null;
+    let clientTypeChartInstance = null;
     let monthlyChartInstance = null;
     let quarterlyChartInstance = null;
+
+    let currentAnalyzedSymbol = null;
+    let currentHistoryDays = 60;
+    let allMarketSymbols = [];
+    let fundamentalSymbolsSet = new Set();
+
+    function normalizeFa(str) {
+      return String(str || "")
+        .replace(/ي/g, "ی")
+        .replace(/ك/g, "ک")
+        .replace(/\u200c/g, "")
+        .trim()
+        .toLowerCase();
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
 
     function formatNumber(num) {
       return Number(num || 0).toLocaleString("fa-IR");
     }
 
+    function formatDecimal(num, digits = 1) {
+      return Number(num || 0).toLocaleString("fa-IR", {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: digits,
+      });
+    }
+
     function formatVolume(vol) {
       const n = Number(vol || 0);
-      if (n >= 1e9) return (n / 1e9).toFixed(2).replace(".", "/") + " میلیارد";
-      if (n >= 1e6) return (n / 1e6).toFixed(1).replace(".", "/") + " میلیون";
-      if (n >= 1e3) return (n / 1e3).toFixed(0) + " هزار";
+      if (Math.abs(n) >= 1e9) return formatDecimal(n / 1e9, 2) + " میلیارد";
+      if (Math.abs(n) >= 1e6) return formatDecimal(n / 1e6, 1) + " میلیون";
+      if (Math.abs(n) >= 1e3) return formatDecimal(n / 1e3, 0) + " هزار";
       return formatNumber(n);
+    }
+
+    function formatTomanValue(rialVal) {
+      const toman = Number(rialVal || 0) / 10;
+      if (Math.abs(toman) >= 1e12) return formatDecimal(toman / 1e12, 2) + " همت";
+      if (Math.abs(toman) >= 1e9) return formatDecimal(toman / 1e9, 1) + " میلیارد ت";
+      if (Math.abs(toman) >= 1e6) return formatDecimal(toman / 1e6, 0) + " میلیون ت";
+      return formatNumber(Math.round(toman)) + " ت";
     }
 
     function formatPercent(p) {
@@ -321,6 +434,112 @@
       const sign = n > 0 ? "+" : "";
       return `${sign}${n.toFixed(2)}%`;
     }
+
+    // ۰. بارگذاری پس‌زمینه لیست تمام نمادها برای جست‌وجوی هوشمند + لیست نمادهای دارای نمودار کدال
+    async function loadDirectoryMetadata() {
+      try {
+        const [marketListRes, finListRes] = await Promise.allSettled([
+          fetch("/api/market?list=1").then((r) => (r.ok ? r.json() : null)),
+          fetch("/api/financials?list=1").then((r) => (r.ok ? r.json() : null)),
+        ]);
+
+        if (marketListRes.status === "fulfilled" && marketListRes.value?.symbols) {
+          allMarketSymbols = marketListRes.value.symbols;
+        }
+
+        if (finListRes.status === "fulfilled" && Array.isArray(finListRes.value?.symbols)) {
+          fundamentalSymbolsSet = new Set(finListRes.value.symbols.map(normalizeFa));
+          updateQuickSymbolIndicators();
+          if (finListRes.value.total > 0) {
+            const badge = document.getElementById("codalCoverageBadge");
+            badge.textContent = `📊 ${formatNumber(finListRes.value.total)} نماد دارای نمودار بنیادی کدال`;
+            badge.classList.remove("hidden");
+          }
+        }
+      } catch (err) {
+        console.error("Metadata Load Error:", err);
+      }
+    }
+
+    function updateQuickSymbolIndicators() {
+      document.querySelectorAll("[data-quick-symbol]").forEach((btn) => {
+        const sym = btn.getAttribute("data-quick-symbol");
+        if (fundamentalSymbolsSet.has(normalizeFa(sym)) && !btn.querySelector(".codal-dot")) {
+          const dot = document.createElement("span");
+          dot.className = "codal-dot w-1.5 h-1.5 rounded-full bg-emerald-400";
+          dot.title = "دارای نمودار بنیادی کدال";
+          btn.prepend(dot);
+        }
+      });
+    }
+
+    // جست‌وجوی خودکار (Autocomplete) روی تمام نمادهای بازار
+    const symbolInputEl = document.getElementById("symbolInput");
+    const suggestionsEl = document.getElementById("symbolSuggestions");
+
+    function renderSuggestions(query) {
+      const q = normalizeFa(query);
+      if (!q || allMarketSymbols.length === 0) {
+        suggestionsEl.classList.add("hidden");
+        return;
+      }
+
+      const startsWith = [];
+      const includes = [];
+
+      for (const item of allMarketSymbols) {
+        const ns = normalizeFa(item.s);
+        const nn = normalizeFa(item.n);
+        if (ns === q || ns.startsWith(q)) {
+          startsWith.push(item);
+        } else if (ns.includes(q) || nn.includes(q)) {
+          includes.push(item);
+        }
+        if (startsWith.length >= 8) break;
+      }
+
+      const matches = startsWith.concat(includes).slice(0, 8);
+      if (matches.length === 0) {
+        suggestionsEl.classList.add("hidden");
+        return;
+      }
+
+      suggestionsEl.innerHTML = matches
+        .map((item) => {
+          const hasCodal = fundamentalSymbolsSet.has(normalizeFa(item.s));
+          return `
+            <button type="button" data-suggest-symbol="${escapeHtml(item.s)}"
+                    class="w-full px-4 py-2.5 text-right hover:bg-slate-800/90 transition flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <span class="font-bold text-sm text-white">${escapeHtml(item.s)}</span>
+                <span class="text-xs text-slate-400 mr-2 truncate">${escapeHtml(item.n)}</span>
+              </div>
+              ${hasCodal ? `<span class="shrink-0 text-[10px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">نمودار کدال</span>` : ""}
+            </button>
+          `;
+        })
+        .join("");
+
+      suggestionsEl.querySelectorAll("[data-suggest-symbol]").forEach((btn) => {
+        btn.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          const sym = btn.getAttribute("data-suggest-symbol");
+          symbolInputEl.value = sym;
+          suggestionsEl.classList.add("hidden");
+          analyzeSymbol(sym);
+        });
+      });
+
+      suggestionsEl.classList.remove("hidden");
+    }
+
+    symbolInputEl.addEventListener("input", (e) => renderSuggestions(e.target.value));
+    symbolInputEl.addEventListener("focus", (e) => renderSuggestions(e.target.value));
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#analyzeForm")) {
+        suggestionsEl.classList.add("hidden");
+      }
+    });
 
     // ۱. دریافت قیمت‌های زنده
     async function loadLiveMarket() {
@@ -335,12 +554,18 @@
           throw new Error(data.error || "اطلاعاتی دریافت نشد");
         }
 
-        const tickerItemsHtml = data.featured.map(stock => {
+        if (data.totalSymbols) {
+          document.getElementById("heroBadgeText").textContent =
+            `متصل به تابلوی زنده ${formatNumber(data.totalSymbols)} نماد بورس + کدال + نمودارهای قیمتی و بنیادی`;
+        }
+
+        const tickerItemsHtml = data.featured.map((stock) => {
           const isPos = stock.pcp >= 0;
           const colorClass = isPos ? "text-emerald-400" : "text-rose-400";
+          const safeSym = escapeHtml(stock.symbol);
           return `
-            <button onclick="quickAnalyze('${stock.symbol}')" class="inline-flex items-center gap-2 hover:opacity-80 transition">
-              <span class="font-bold text-white">${stock.symbol}</span>
+            <button onclick="quickAnalyze('${safeSym}')" class="inline-flex items-center gap-2 hover:opacity-80 transition">
+              <span class="font-bold text-white">${safeSym}</span>
               <span class="text-slate-300">${formatNumber(stock.pl)}</span>
               <span class="${colorClass} font-bold" dir="ltr">${formatPercent(stock.pcp)}</span>
               <span class="text-slate-700">|</span>
@@ -350,11 +575,13 @@
         ticker.innerHTML = tickerItemsHtml + tickerItemsHtml;
 
         grid.innerHTML = "";
-        data.featured.slice(0, 6).forEach(stock => {
+        data.featured.slice(0, 6).forEach((stock) => {
           const isPos = stock.pcp >= 0;
           const badgeClass = isPos
             ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/20"
             : "bg-rose-500/15 text-rose-400 border-rose-500/20";
+          const safeSym = escapeHtml(stock.symbol);
+          const safeName = escapeHtml(stock.name);
 
           const card = document.createElement("div");
           card.className = "bg-slate-900/85 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-5 transition flex flex-col justify-between";
@@ -362,8 +589,8 @@
             <div>
               <div class="flex items-start justify-between mb-3">
                 <div>
-                  <h4 class="font-extrabold text-lg text-white">${stock.symbol}</h4>
-                  <p class="text-xs text-slate-400 line-clamp-1">${stock.name}</p>
+                  <h4 class="font-extrabold text-lg text-white">${safeSym}</h4>
+                  <p class="text-xs text-slate-400 line-clamp-1">${safeName}</p>
                 </div>
                 <span class="text-xs font-bold px-2.5 py-1 rounded-lg border ${badgeClass}" dir="ltr">
                   ${formatPercent(stock.pcp)}
@@ -387,9 +614,9 @@
             </div>
 
             <div class="grid grid-cols-2 gap-2">
-              <button onclick="quickAnalyze('${stock.symbol}')"
+              <button onclick="quickAnalyze('${safeSym}')"
                       class="text-center text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 py-2.5 rounded-xl transition">
-                تحلیل در سایت
+                نمودار و تحلیل
               </button>
               <a href="${botBaseUrl}?start=${encodeURIComponent(stock.symbol)}" target="_blank" rel="noopener noreferrer"
                  class="text-center text-xs font-bold bg-slate-800 hover:bg-sky-500 hover:text-slate-950 text-sky-300 py-2.5 rounded-xl transition">
@@ -401,97 +628,427 @@
         });
       } catch (err) {
         ticker.innerHTML = `<span class="text-slate-400">بروزرسانی تابلوی زنده موقتاً در دسترس نیست.</span>`;
-        grid.innerHTML = `<div class="col-span-full text-center py-8 text-slate-400 text-sm">خطا در دریافت قیمت‌های زنده (${err.message}).</div>`;
+        grid.innerHTML = `<div class="col-span-full text-center py-8 text-slate-400 text-sm">خطا در دریافت قیمت‌های زنده (${escapeHtml(err.message)}).</div>`;
       }
     }
 
-    // ۲. رسم نمودارهای تولید و فروش و سود و زیان از Supabase
+    function updateMarketChartsGridLayout() {
+      const section = document.getElementById("marketChartsSection");
+      const priceCard = document.getElementById("priceHistoryCard");
+      const clientCard = document.getElementById("clientTypeCard");
+      const hasPrice = !priceCard.classList.contains("hidden");
+      const hasClient = !clientCard.classList.contains("hidden");
+
+      priceCard.classList.toggle("md:col-span-2", hasPrice && !hasClient);
+      clientCard.classList.toggle("md:col-span-2", !hasPrice && hasClient);
+      section.classList.toggle("hidden", !hasPrice && !hasClient);
+    }
+
+    // ۲-الف. رسم نمودار خرید و فروش حقیقی و حقوقی (از دیتای زنده تمام نمادها)
+    function renderClientTypeChart(stock) {
+      const card = document.getElementById("clientTypeCard");
+      const badgesEl = document.getElementById("clientTypeBadges");
+
+      if (clientTypeChartInstance) {
+        clientTypeChartInstance.destroy();
+        clientTypeChartInstance = null;
+      }
+
+      const ct = stock.clientType || {};
+      const totalFlow =
+        (ct.buyIVol || 0) + (ct.sellIVol || 0) + (ct.buyNVol || 0) + (ct.sellNVol || 0);
+
+      if (totalFlow <= 0) {
+        card.classList.add("hidden");
+        updateMarketChartsGridLayout();
+        return;
+      }
+
+      card.classList.remove("hidden");
+
+      // محاسبه قدرت خریدار حقیقی و برآیند ورود/خروج پول حقیقی
+      const badges = [];
+      if (ct.buyICount > 0 && ct.sellICount > 0 && ct.sellIVol > 0) {
+        const buyPerCapita = ct.buyIVol / ct.buyICount;
+        const sellPerCapita = ct.sellIVol / ct.sellICount;
+        const power = buyPerCapita / sellPerCapita;
+        const powerColor = power >= 1
+          ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/25"
+          : "bg-rose-500/15 text-rose-300 border-rose-500/25";
+        badges.push(
+          `<span class="px-2 py-0.5 rounded-md border ${powerColor}">قدرت خریدار: ${formatDecimal(power, 2)}</span>`
+        );
+      }
+
+      if (stock.pc > 0) {
+        const netRealRial = (ct.buyIVol - ct.sellIVol) * stock.pc;
+        const isInflow = netRealRial >= 0;
+        const flowColor = isInflow
+          ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/25"
+          : "bg-rose-500/15 text-rose-300 border-rose-500/25";
+        badges.push(
+          `<span class="px-2 py-0.5 rounded-md border ${flowColor}">${isInflow ? "ورود" : "خروج"} پول: ${formatTomanValue(Math.abs(netRealRial))}</span>`
+        );
+      }
+
+      badgesEl.innerHTML = badges.join("");
+
+      const ctx = document.getElementById("clientTypeChart").getContext("2d");
+      clientTypeChartInstance = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: ["حقیقی", "حقوقی"],
+          datasets: [
+            {
+              label: "حجم خرید",
+              data: [ct.buyIVol, ct.buyNVol],
+              backgroundColor: "rgba(52, 211, 153, 0.8)",
+              borderRadius: 8,
+            },
+            {
+              label: "حجم فروش",
+              data: [ct.sellIVol, ct.sellNVol],
+              backgroundColor: "rgba(251, 113, 133, 0.8)",
+              borderRadius: 8,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { labels: { boxWidth: 12, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `${ctx.dataset.label}: ${formatVolume(ctx.parsed.y)} سهم`,
+              },
+            },
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 11 } } },
+            y: {
+              grid: { color: "rgba(148,163,184,0.1)" },
+              ticks: {
+                font: { size: 10 },
+                callback: (v) => formatVolume(v),
+              },
+            },
+          },
+        },
+      });
+
+      updateMarketChartsGridLayout();
+    }
+
+    // ۲-ب. رسم نمودار روند قیمت و حجم تاریخی (از BrsApi برای تمام نمادها)
+    async function loadPriceHistoryChart(symbol, days = currentHistoryDays) {
+      const card = document.getElementById("priceHistoryCard");
+      const rangeControls = document.getElementById("historyRangeControls");
+      const returnBadge = document.getElementById("priceRangeReturn");
+
+      if (priceHistoryChartInstance) {
+        priceHistoryChartInstance.destroy();
+        priceHistoryChartInstance = null;
+      }
+
+      try {
+        const res = await fetch(
+          `/api/history?symbol=${encodeURIComponent(symbol)}&days=${days}`
+        );
+        const data = await res.json();
+
+        if (!res.ok || !data.hasData || !Array.isArray(data.history) || data.history.length < 2) {
+          card.classList.add("hidden");
+          rangeControls.classList.add("hidden");
+          updateMarketChartsGridLayout();
+          return;
+        }
+
+        card.classList.remove("hidden");
+        rangeControls.classList.remove("hidden");
+
+        if (data.changePercent !== null && data.changePercent !== undefined) {
+          const isPos = data.changePercent >= 0;
+          returnBadge.textContent = formatPercent(data.changePercent);
+          returnBadge.className = `text-[11px] font-bold px-2 py-0.5 rounded-lg border ${
+            isPos
+              ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/25"
+              : "bg-rose-500/15 text-rose-400 border-rose-500/25"
+          }`;
+          returnBadge.classList.remove("hidden");
+        } else {
+          returnBadge.classList.add("hidden");
+        }
+
+        const isUp = (data.changePercent ?? 0) >= 0;
+        const lineColor = isUp ? "#34d399" : "#fb7185";
+        const ctx = document.getElementById("priceHistoryChart").getContext("2d");
+
+        const gradient = ctx.createLinearGradient(0, 0, 0, 240);
+        gradient.addColorStop(0, isUp ? "rgba(52, 211, 153, 0.28)" : "rgba(251, 113, 133, 0.28)");
+        gradient.addColorStop(1, "rgba(15, 23, 42, 0.0)");
+
+        priceHistoryChartInstance = new Chart(ctx, {
+          type: "bar",
+          data: {
+            labels: data.history.map((r) => r.date),
+            datasets: [
+              {
+                label: "قیمت پایانی (ریال)",
+                type: "line",
+                data: data.history.map((r) => r.close),
+                borderColor: lineColor,
+                backgroundColor: gradient,
+                borderWidth: 2.2,
+                fill: true,
+                pointRadius: 0,
+                pointHoverRadius: 4,
+                tension: 0.25,
+                yAxisID: "y",
+                order: 1,
+              },
+              {
+                label: "حجم معاملات",
+                type: "bar",
+                data: data.history.map((r) => r.volume),
+                backgroundColor: "rgba(56, 189, 248, 0.25)",
+                borderRadius: 3,
+                yAxisID: "y1",
+                order: 2,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: "index", intersect: false },
+            plugins: {
+              legend: { labels: { boxWidth: 12, font: { size: 11 } } },
+              tooltip: {
+                callbacks: {
+                  label: (ctx) => {
+                    if (ctx.datasetIndex === 0) {
+                      return `قیمت پایانی: ${formatNumber(ctx.parsed.y)} ریال`;
+                    }
+                    return `حجم معاملات: ${formatVolume(ctx.parsed.y)}`;
+                  },
+                },
+              },
+            },
+            scales: {
+              x: {
+                grid: { display: false },
+                ticks: { maxTicksLimit: 6, font: { size: 10 } },
+              },
+              y: {
+                position: "right",
+                grid: { color: "rgba(148,163,184,0.1)" },
+                ticks: {
+                  font: { size: 10 },
+                  callback: (v) => formatNumber(v),
+                },
+              },
+              y1: {
+                position: "left",
+                grid: { display: false },
+                ticks: {
+                  font: { size: 9 },
+                  callback: (v) => formatVolume(v),
+                },
+              },
+            },
+          },
+        });
+
+        updateMarketChartsGridLayout();
+      } catch (err) {
+        console.error("Price History Error:", err);
+        card.classList.add("hidden");
+        rangeControls.classList.add("hidden");
+        updateMarketChartsGridLayout();
+      }
+    }
+
+    function changeHistoryRange(days) {
+      currentHistoryDays = days;
+      document.querySelectorAll(".range-btn").forEach((btn) => {
+        const active = Number(btn.getAttribute("data-days")) === days;
+        btn.className = active
+          ? "range-btn px-2.5 py-1 rounded-lg bg-sky-500/20 text-sky-300 font-bold transition"
+          : "range-btn px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition";
+      });
+      if (currentAnalyzedSymbol) {
+        loadPriceHistoryChart(currentAnalyzedSymbol, days);
+      }
+    }
+
+    // ۳. رسم نمودارهای بنیادی تولید، فروش و سود و زیان از Supabase (مشابه فولاد برای تمام نمادها)
     async function loadFinancialCharts(symbol) {
       const chartsSection = document.getElementById("chartsSection");
+      const emptyNotice = document.getElementById("chartsEmptyNotice");
+      const monthlyCard = document.getElementById("monthlyChartCard");
+      const quarterlyCard = document.getElementById("quarterlyChartCard");
+      const monthlyTitle = document.getElementById("monthlyChartTitle");
+
       chartsSection.classList.add("hidden");
+      emptyNotice.classList.add("hidden");
+      monthlyCard.classList.add("hidden");
+      quarterlyCard.classList.add("hidden");
+
+      if (monthlyChartInstance) {
+        monthlyChartInstance.destroy();
+        monthlyChartInstance = null;
+      }
+      if (quarterlyChartInstance) {
+        quarterlyChartInstance.destroy();
+        quarterlyChartInstance = null;
+      }
 
       try {
         const res = await fetch(`/api/financials?symbol=${encodeURIComponent(symbol)}`);
         const data = await res.json();
 
-        if (!res.ok || !data.hasData) return;
+        const hasMonthly = res.ok && Array.isArray(data.monthly) && data.monthly.length > 0;
+        const hasQuarterly = res.ok && Array.isArray(data.quarterly) && data.quarterly.length > 0;
+
+        if (!hasMonthly && !hasQuarterly) {
+          document.getElementById("codalDirectSearchLink").href =
+            `https://codal.ir/ReportList.aspx?search&Symbol=${encodeURIComponent(symbol)}`;
+          emptyNotice.classList.remove("hidden");
+          return;
+        }
 
         chartsSection.classList.remove("hidden");
 
-        // پاک کردن نمودارهای قبلی در صورت وجود
-        if (monthlyChartInstance) monthlyChartInstance.destroy();
-        if (quarterlyChartInstance) quarterlyChartInstance.destroy();
+        // تنظیم چیدمان واکنش‌گرا در صورتی که فقط یکی از دو نمودار موجود باشد
+        monthlyCard.classList.toggle("md:col-span-2", hasMonthly && !hasQuarterly);
+        quarterlyCard.classList.toggle("md:col-span-2", !hasMonthly && hasQuarterly);
 
-        // نمودار تولید و فروش ماهانه
-        if (data.monthly && data.monthly.length > 0) {
+        // نمودار تولید و فروش ماهانه (تطبیق خودکار برای شرکت‌های تولیدی و غیرتولیدی)
+        if (hasMonthly) {
+          monthlyCard.classList.remove("hidden");
+          const hasProd = Boolean(data.hasProduction);
+          monthlyTitle.textContent = hasProd
+            ? "روند فروش و تولید ماهانه"
+            : "روند درآمد و فروش ماهانه";
+
+          const datasets = [
+            {
+              label: "فروش (میلیارد تومان)",
+              data: data.monthly.map((r) => r.revenue),
+              backgroundColor: "rgba(52, 211, 153, 0.78)",
+              borderRadius: 6,
+              yAxisID: "y",
+            },
+          ];
+
+          const scales = {
+            x: { grid: { display: false }, ticks: { font: { size: 10 } } },
+            y: {
+              position: "right",
+              grid: { color: "rgba(148,163,184,0.1)" },
+              ticks: {
+                font: { size: 10 },
+                callback: (v) => formatNumber(v),
+              },
+            },
+          };
+
+          if (hasProd) {
+            datasets.push({
+              label: "تولید (هزار تن)",
+              data: data.monthly.map((r) => r.production),
+              type: "line",
+              borderColor: "#38bdf8",
+              backgroundColor: "#38bdf8",
+              tension: 0.35,
+              yAxisID: "y1",
+            });
+            scales.y1 = {
+              position: "left",
+              grid: { display: false },
+              ticks: {
+                font: { size: 10 },
+                callback: (v) => formatNumber(v),
+              },
+            };
+          }
+
           const ctx1 = document.getElementById("monthlyChart").getContext("2d");
           monthlyChartInstance = new Chart(ctx1, {
             type: "bar",
             data: {
-              labels: data.monthly.map(r => r.period),
-              datasets: [
-                {
-                  label: "فروش (میلیارد تومان)",
-                  data: data.monthly.map(r => r.revenue),
-                  backgroundColor: "rgba(52, 211, 153, 0.75)",
-                  borderRadius: 6,
-                  yAxisID: "y",
-                },
-                {
-                  label: "تولید (هزار تن)",
-                  data: data.monthly.map(r => r.production),
-                  type: "line",
-                  borderColor: "#38bdf8",
-                  backgroundColor: "#38bdf8",
-                  tension: 0.35,
-                  yAxisID: "y1",
-                }
-              ]
+              labels: data.monthly.map((r) => r.period),
+              datasets,
             },
             options: {
               responsive: true,
               maintainAspectRatio: false,
-              plugins: { legend: { labels: { boxWidth: 12, font: { size: 11 } } } },
-              scales: {
-                x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-                y: { position: "right", grid: { color: "rgba(148,163,184,0.1)" }, ticks: { font: { size: 10 } } },
-                y1: { position: "left", grid: { display: false }, ticks: { font: { size: 10 } } }
-              }
-            }
+              interaction: { mode: "index", intersect: false },
+              plugins: {
+                legend: { labels: { boxWidth: 12, font: { size: 11 } } },
+                tooltip: {
+                  callbacks: {
+                    label: (ctx) => `${ctx.dataset.label}: ${formatDecimal(ctx.parsed.y, 1)}`,
+                  },
+                },
+              },
+              scales,
+            },
           });
         }
 
-        // نمودار درآمد و سود خالص فصلی
-        if (data.quarterly && data.quarterly.length > 0) {
+        // نمودار درآمد و سود (زیان) خالص فصلی
+        if (hasQuarterly) {
+          quarterlyCard.classList.remove("hidden");
+          const netProfits = data.quarterly.map((r) => r.net_profit);
+          const profitColors = netProfits.map((v) =>
+            Number(v) < 0 ? "rgba(251, 113, 133, 0.85)" : "rgba(251, 191, 36, 0.85)"
+          );
+
           const ctx2 = document.getElementById("quarterlyChart").getContext("2d");
           quarterlyChartInstance = new Chart(ctx2, {
             type: "bar",
             data: {
-              labels: data.quarterly.map(r => r.period),
+              labels: data.quarterly.map((r) => r.period),
               datasets: [
                 {
                   label: "درآمد عملیاتی",
-                  data: data.quarterly.map(r => r.revenue),
-                  backgroundColor: "rgba(56, 189, 248, 0.7)",
+                  data: data.quarterly.map((r) => r.revenue),
+                  backgroundColor: "rgba(56, 189, 248, 0.72)",
                   borderRadius: 6,
                 },
                 {
-                  label: "سود خالص",
-                  data: data.quarterly.map(r => r.net_profit),
-                  backgroundColor: "rgba(251, 191, 36, 0.8)",
+                  label: "سود (زیان) خالص",
+                  data: netProfits,
+                  backgroundColor: profitColors,
                   borderRadius: 6,
-                }
-              ]
+                },
+              ],
             },
             options: {
               responsive: true,
               maintainAspectRatio: false,
-              plugins: { legend: { labels: { boxWidth: 12, font: { size: 11 } } } },
+              interaction: { mode: "index", intersect: false },
+              plugins: {
+                legend: { labels: { boxWidth: 12, font: { size: 11 } } },
+                tooltip: {
+                  callbacks: {
+                    label: (ctx) => `${ctx.dataset.label}: ${formatDecimal(ctx.parsed.y, 1)} میلیارد تومان`,
+                  },
+                },
+              },
               scales: {
                 x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-                y: { grid: { color: "rgba(148,163,184,0.1)" }, ticks: { font: { size: 10 } } }
-              }
-            }
+                y: {
+                  grid: { color: "rgba(148,163,184,0.1)" },
+                  ticks: {
+                    font: { size: 10 },
+                    callback: (v) => formatNumber(v),
+                  },
+                },
+              },
+            },
           });
         }
       } catch (err) {
@@ -499,10 +1056,12 @@
       }
     }
 
-    // ۳. تحلیل هوشمند نماد
+    // ۴. تحلیل هوشمند نماد
     async function analyzeSymbol(symbol) {
       const cleanSymbol = symbol.trim();
       if (!cleanSymbol) return;
+
+      suggestionsEl.classList.add("hidden");
 
       const btn = document.getElementById("analyzeBtn");
       const loading = document.getElementById("analysisLoading");
@@ -523,6 +1082,7 @@
         }
 
         const s = data.stock;
+        currentAnalyzedSymbol = s.symbol;
         const isPos = s.pcp >= 0;
 
         document.getElementById("resSymbol").textContent = s.symbol;
@@ -530,6 +1090,13 @@
         document.getElementById("resPl").textContent = `${formatNumber(s.pl)} ریال`;
         document.getElementById("resPc").textContent = `${formatNumber(s.pc)} ریال`;
         document.getElementById("resVol").textContent = formatVolume(s.tvol);
+        document.getElementById("resVal").textContent = s.tval ? formatTomanValue(s.tval) : "-";
+        document.getElementById("resRange").textContent =
+          s.pmin && s.pmax ? `${formatNumber(s.pmin)} - ${formatNumber(s.pmax)}` : "-";
+        document.getElementById("resPeEps").textContent =
+          s.pe !== null || s.eps !== null
+            ? `${s.pe !== null ? formatDecimal(s.pe, 1) : "-"} • ${s.eps !== null ? formatNumber(s.eps) : "-"}`
+            : "-";
         document.getElementById("resText").textContent = data.analysis;
 
         const pctEl = document.getElementById("resPercent");
@@ -544,15 +1111,15 @@
         const codalSection = document.getElementById("codalSection");
         const codalListEl = document.getElementById("codalList");
         if (data.codal && data.codal.length > 0) {
-          codalListEl.innerHTML = data.codal.map(item => `
+          codalListEl.innerHTML = data.codal.map((item) => `
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-900/80 border border-slate-800/90 rounded-xl p-3 text-xs">
               <div class="space-y-1">
-                <div class="font-semibold text-slate-200 leading-5">${item.title}</div>
-                <div class="text-[11px] text-slate-400">تاریخ انتشار: ${item.date} ${item.code ? `• کد: ${item.code}` : ""}</div>
+                <div class="font-semibold text-slate-200 leading-5">${escapeHtml(item.title)}</div>
+                <div class="text-[11px] text-slate-400">تاریخ انتشار: ${escapeHtml(item.date)} ${item.code ? `• کد: ${escapeHtml(item.code)}` : ""}</div>
               </div>
               <div class="flex items-center gap-2 shrink-0">
-                ${item.link ? `<a href="${item.link}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 font-bold transition">مشاهده</a>` : ""}
-                ${item.pdf ? `<a href="${item.pdf}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 font-bold transition">PDF</a>` : ""}
+                ${item.link ? `<a href="${escapeHtml(item.link)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 font-bold transition">مشاهده</a>` : ""}
+                ${item.pdf ? `<a href="${escapeHtml(item.pdf)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 font-bold transition">PDF</a>` : ""}
               </div>
             </div>
           `).join("");
@@ -564,8 +1131,12 @@
         document.getElementById("resTelegramLink").href = `${botBaseUrl}?start=${encodeURIComponent(s.symbol)}`;
         resBox.classList.remove("hidden");
 
-        // بارگذاری نمودارهای مالی از دیتابیس
-        await loadFinancialCharts(s.symbol);
+        // رسم همزمان نمودار حقیقی/حقوقی + بارگذاری نمودار تاریخچه قیمت و نمودارهای بنیادی کدال
+        renderClientTypeChart(s);
+        await Promise.allSettled([
+          loadPriceHistoryChart(s.symbol, currentHistoryDays),
+          loadFinancialCharts(s.symbol),
+        ]);
       } catch (err) {
         errBox.textContent = `❌ ${err.message}`;
         errBox.classList.remove("hidden");
@@ -587,6 +1158,7 @@
     });
 
     loadLiveMarket();
+    loadDirectoryMetadata();
   </script>
 </body>
 </html>

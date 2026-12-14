@@ -1,0 +1,8 @@
+.env
+.env.local
+.env.*.local
+__pycache__/
+*.pyc
+.DS_Store
+scripts/.codal_sync_state.json
+scripts/codal_export*.sql
