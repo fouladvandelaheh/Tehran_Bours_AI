@@ -1,6 +1,9 @@
 async function getStockData(symbol, brsApiKey) {
   const url = `https://BrsApi.ir/Api/Tsetmc/Symbol.php?key=${brsApiKey}&l18=${encodeURIComponent(symbol)}`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+  const res = await fetch(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+    signal: AbortSignal.timeout(20000),
+  });
   if (!res.ok) throw new Error(`خطا در دریافت اطلاعات نماد (${res.status})`);
   const data = await res.json();
 
@@ -24,7 +27,10 @@ async function getStockData(symbol, brsApiKey) {
 async function getCodalAnnouncements(symbol, brsApiKey) {
   try {
     const url = `https://api.brsapi.ir/Codal/v2/Announcement.php?key=${brsApiKey}&l18=${encodeURIComponent(symbol)}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(8000),
+    });
     if (!res.ok) return [];
     const json = await res.json();
     if (!json.successful || !Array.isArray(json.data)) return [];
