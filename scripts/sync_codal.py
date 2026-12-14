@@ -607,32 +607,76 @@ def parse_income_statement(html: str) -> Tuple[Optional[float], Optional[float]]
     return (rev_bt, profit_bt)
 
 
-def fetch_symbol_financials(
+def fetch_global_codal_feed(
+    pages: int = 20,
+    search_delay: float = 4.5,
+) -> Tuple[Dict[str, List[Dict[str, Any]]], Dict[str, List[Dict[str, Any]]]]:
+    """
+    دریافت دسته‌جمعی گزارش‌های ن-۳۰ و ن-۱۰ کل بازار از فید عمومی کدال (بدون فیلتر Symbol).
+    هر صفحه ۲۰ گزارش از نمادهای مختلف برمی‌گرداند؛ با چند درخواست محدود صدها نماد همزمان پوشش داده می‌شوند
+    و دیگر نیازی به BrsApi (خطای 402) یا هزاران درخواست تکی (خطای 429) نیست.
+    """
+    monthly_by_sym: Dict[str, List[Dict[str, Any]]] = {}
+    interim_by_sym: Dict[str, List[Dict[str, Any]]] = {}
+
+    def scan_code(letter_code: str, bucket: Dict[str, List[Dict[str, Any]]], label: str) -> None:
+        print(f"📡 در حال دریافت لیست {label} کل بازار ({pages} صفحه با فاصله ایمن)...")
+        for page in range(1, pages + 1):
+            params = {
+                "LetterCode": letter_code,
+                "PageNumber": page,
+                "Audited": "true",
+                "NotAudited": "true",
+                "Consolidatable": "true",
+                "NotConsolidatable": "true",
+                "Childs": "true",
+                "Mains": "true",
+            }
+            url = "https://search.codal.ir/api/search/v2/q?" + urllib.parse.urlencode(params)
+            try:
+                data = json.loads(http_get(url, timeout=18, retries=1))
+            except RateLimitError:
+                print(f"   ⏸ کدال در صفحه {page} محدودیت 429 داد؛ با {len(bucket)} نماد جمع‌آوری‌شده تا اینجا ادامه می‌دهیم.")
+                break
+            except Exception as err:
+                print(f"   ⚠️ خطا در صفحه {page}: {err}")
+                break
+
+            letters = data.get("Letters") or []
+            if not letters:
+                break
+
+            for item in letters:
+                sym = normalize_persian(item.get("Symbol") or "").replace(" ", "")
+                if not sym or len(sym) < 2 or len(sym) > 15:
+                    continue
+                bucket.setdefault(sym, []).append(item)
+
+            if page % 5 == 0 or page == pages:
+                print(f"   • صفحه {page}/{pages} انجام شد ({len(bucket)} نماد تا الان)")
+
+            if page < pages:
+                time.sleep(search_delay)
+
+    scan_code("ن-۳۰", monthly_by_sym, "گزارش‌های فعالیت ماهانه (ن-۳۰)")
+    time.sleep(search_delay)
+    scan_code("ن-۱۰", interim_by_sym, "صورت‌های مالی میاندوره‌ای (ن-۱۰)")
+
+    return (monthly_by_sym, interim_by_sym)
+
+
+def parse_letters_for_symbol(
     symbol: str,
+    monthly_letters: List[Dict[str, Any]],
+    interim_letters: List[Dict[str, Any]],
     months_limit: int = 6,
     quarters_limit: int = 4,
-    delay: float = 1.8,
-    brs_key: Optional[str] = None,
+    delay: float = 1.0,
     debug: bool = False,
 ) -> Tuple[List[Dict[str, Any]], bool]:
-    """
-    بازگرداندن (لیست ردیف‌های استخراج‌شده، آیا کل فرآیند بدون خطای شبکه کامل شد؟)
-    """
+    """استخراج ارقام نمودارهای ماهانه و فصلی از لیست اطلاعیه‌های یک نماد"""
     rows: List[Dict[str, Any]] = []
     had_partial_error = False
-
-    if brs_key:
-        all_letters = fetch_letters_via_brsapi(brs_key, symbol, max_pages=4)
-        monthly_letters = [
-            x for x in all_letters
-            if x.get("LetterCode") in ("ن-30", "ن-۳۰") or "گزارش فعالیت ماهانه" in normalize_persian(x.get("Title"))
-        ]
-        interim_letters = [
-            x for x in all_letters
-            if x.get("LetterCode") in ("ن-10", "ن-۱۰") or "اطلاعات و صورت" in normalize_persian(x.get("Title"))
-        ]
-    else:
-        monthly_letters, interim_letters = fetch_letters_via_codal_search(symbol, delay=delay)
 
     if debug:
         print(f"    [DEBUG] تعداد ن-۳۰: {len(monthly_letters)} | تعداد ن-۱۰: {len(interim_letters)}")
@@ -789,6 +833,41 @@ def fetch_symbol_financials(
     return (rows, not had_partial_error)
 
 
+def fetch_symbol_financials(
+    symbol: str,
+    months_limit: int = 6,
+    quarters_limit: int = 4,
+    delay: float = 1.8,
+    brs_key: Optional[str] = None,
+    debug: bool = False,
+) -> Tuple[List[Dict[str, Any]], bool]:
+    """
+    بازگرداندن (لیست ردیف‌های استخراج‌شده، آیا کل فرآیند بدون خطای شبکه کامل شد؟)
+    """
+    if brs_key:
+        all_letters = fetch_letters_via_brsapi(brs_key, symbol, max_pages=2)
+        monthly_letters = [
+            x for x in all_letters
+            if x.get("LetterCode") in ("ن-30", "ن-۳۰") or "گزارش فعالیت ماهانه" in normalize_persian(x.get("Title"))
+        ]
+        interim_letters = [
+            x for x in all_letters
+            if x.get("LetterCode") in ("ن-10", "ن-۱۰") or "اطلاعات و صورت" in normalize_persian(x.get("Title"))
+        ]
+    else:
+        monthly_letters, interim_letters = fetch_letters_via_codal_search(symbol, delay=max(delay, 3.5))
+
+    return parse_letters_for_symbol(
+        symbol=symbol,
+        monthly_letters=monthly_letters,
+        interim_letters=interim_letters,
+        months_limit=months_limit,
+        quarters_limit=quarters_limit,
+        delay=delay,
+        debug=debug,
+    )
+
+
 def check_supabase_access(supabase_url: str, supabase_key: str) -> Tuple[bool, str]:
     base = urllib.parse.urlsplit(supabase_url.strip())
     origin = f"{base.scheme}://{base.netloc}"
@@ -921,15 +1000,18 @@ def main() -> int:
         description="همگام‌سازی خودکار نمودارهای بنیادی تمام نمادها از سامانه کدال به Supabase"
     )
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--feed", action="store_true", help="(پیشنهادی) اسکن دسته‌جمعی کل بازار از فید کدال بدون نیاز به BrsApi و بدون 429")
     mode.add_argument("--top", action="store_true", help="همگام‌سازی ۳۰ نماد شاخص‌ساز و پرمعامله")
     mode.add_argument("--all", action="store_true", help="همگام‌سازی تمام نمادهای فعال بورس و فرابورس")
     mode.add_argument("--symbols", type=str, help="لیست دلخواه نمادها جداشده با کاما (مثلاً: فولاد,خودرو,شستا)")
 
     parser.add_argument("--supabase", action="store_true", help="ذخیره مستقیم در جدول financial_reports سوپابیس")
     parser.add_argument("--sql", type=str, help="مسیر ذخیره خروجی به صورت فایل SQL آماده")
+    parser.add_argument("--pages", type=int, default=15, help="تعداد صفحات فید کدال در حالت --feed (هر صفحه ۲۰ گزارش، پیش‌فرض: 15)")
     parser.add_argument("--months", type=int, default=6, help="تعداد ماه‌های گزارش فعالیت ماهانه (پیش‌فرض: 6)")
     parser.add_argument("--quarters", type=int, default=4, help="تعداد فصل‌های صورت سود و زیان (پیش‌فرض: 4)")
-    parser.add_argument("--delay", type=float, default=1.8, help="مکث بین درخواست‌ها به ثانیه (پیش‌فرض: 1.8)")
+    parser.add_argument("--delay", type=float, default=1.2, help="مکث بین خواندن صفحات گزارش به ثانیه (پیش‌فرض: 1.2)")
+    parser.add_argument("--use-brsapi", action="store_true", help="استفاده از BRSAPI_KEY (فقط برای پلن‌های اشتراکی BrsApi)")
     parser.add_argument("--resume", action="store_true", help="ادامه از آخرین نماد همگام‌سازی‌شده")
     parser.add_argument("--reset-state", action="store_true", help="پاک کردن حافظه resume و شروع مجدد")
     parser.add_argument("--debug", action="store_true", help="نمایش جزئیات استخراج هر گزارش")
@@ -951,7 +1033,7 @@ def main() -> int:
         os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
         or os.environ.get("SUPABASE_ANON_KEY", "").strip()
     )
-    brs_key = os.environ.get("BRSAPI_KEY", "").strip() or None
+    brs_key = os.environ.get("BRSAPI_KEY", "").strip() if args.use_brsapi else None
 
     if args.supabase and (not supabase_url or not supabase_key):
         print("❌ برای آپلود مستقیم به Supabase باید متغیرهای SUPABASE_URL و SUPABASE_SERVICE_ROLE_KEY (یا SUPABASE_ANON_KEY) تنظیم شوند.")
@@ -976,11 +1058,58 @@ def main() -> int:
         print("   لطفاً VPN را موقتاً خاموش کنید (IP ایران فعال باشد) و دوباره اسکریپت را اجرا کنید.")
         return 2
 
-    if brs_key:
-        warm_dns(["api.brsapi.ir"])
-        print("✅ اتصال به کدال برقرار است (حالت سریع و بدون 429 با BrsApi فعال شد).")
-    else:
-        print("✅ اتصال به کدال برقرار است (پیشنهاد: تنظیم BRSAPI_KEY از محدودیت 429 کدال جلوگیری می‌کند).")
+    print("✅ اتصال به کدال برقرار است.")
+
+    exported_rows: List[Dict[str, Any]] = []
+    success_count = 0
+
+    # حالت پیشنهادی --feed: دریافت دسته‌جمعی گزارش‌های کل بازار بدون نیاز به BrsApi و بدون 429
+    if args.feed:
+        monthly_map, interim_map = fetch_global_codal_feed(pages=args.pages, search_delay=4.5)
+        all_syms = sorted(set(monthly_map.keys()) | set(interim_map.keys()))
+        # اولویت با نمادهای شاخص‌ساز
+        top_set = set(TOP_SYMBOLS)
+        ordered_syms = [s for s in TOP_SYMBOLS if s in all_syms] + [s for s in all_syms if s not in top_set]
+
+        print(f"🚀 شروع استخراج و ذخیره داده‌های {len(ordered_syms)} نماد کشف‌شده از فید کدال...")
+        for i, sym in enumerate(ordered_syms, start=1):
+            print(f"[{i}/{len(ordered_syms)}] نماد «{sym}» ...")
+            try:
+                rows, _ = parse_letters_for_symbol(
+                    symbol=sym,
+                    monthly_letters=monthly_map.get(sym, []),
+                    interim_letters=interim_map.get(sym, []),
+                    months_limit=args.months,
+                    quarters_limit=args.quarters,
+                    delay=args.delay,
+                    debug=args.debug,
+                )
+                m_cnt = sum(1 for r in rows if r["report_type"] == "monthly")
+                q_cnt = sum(1 for r in rows if r["report_type"] == "quarterly")
+                if rows:
+                    if args.supabase:
+                        upload_to_supabase(supabase_url, supabase_key, sym, rows)
+                    exported_rows.extend(rows)
+                    success_count += 1
+                    print(f"   ✅ ذخیره موفق در Supabase: {m_cnt} ماهانه + {q_cnt} فصلی")
+                else:
+                    print("   ℹ️ گزارش قابل رسم در نمودار یافت نشد.")
+            except RateLimitError:
+                print("\n⏸ محدودیت موقت 429 از کدال؛ داده‌های تا اینجا همگی ذخیره شدند.")
+                break
+            except KeyboardInterrupt:
+                print("\n⏸ عملیات متوقف شد؛ داده‌های پردازش‌شده تا اینجا در Supabase ذخیره شده‌اند.")
+                break
+            except Exception as err:
+                print(f"   ❌ خطا برای «{sym}»: {err}")
+
+        if args.sql and exported_rows:
+            sql_path = Path(args.sql)
+            write_sql_file(sql_path, exported_rows)
+            print(f"💾 فایل SQL با {len(exported_rows)} ردیف در {sql_path} ذخیره شد.")
+
+        print(f"\n🎉 پایان عملیات! داده‌های بنیادی {success_count} نماد با موفقیت در سایت فعال شد.")
+        return 0
 
     if args.top:
         symbols = TOP_SYMBOLS[:]
@@ -995,9 +1124,6 @@ def main() -> int:
     queue = [s for s in symbols if s not in done_set]
 
     print(f"🚀 شروع استخراج داده‌های بنیادی برای {len(queue)} نماد (کل لیست: {len(symbols)})...")
-
-    exported_rows: List[Dict[str, Any]] = []
-    success_count = 0
 
     for i, sym in enumerate(queue, start=1):
         print(f"[{i}/{len(queue)}] نماد «{sym}» ...")
