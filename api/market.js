@@ -1,114 +1,203 @@
-async function getStockData(symbol, brsApiKey) {
-  const url = `https://BrsApi.ir/Api/Tsetmc/Symbol.php?key=${brsApiKey}&l18=${encodeURIComponent(symbol)}`;
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'Mozilla/5.0' },
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!res.ok) throw new Error(`خطا در دریافت اطلاعات نماد (${res.status})`);
-  const data = await res.json();
+// حافظه موقت ۵ دقیقه‌ای برای سرعت بالای سایت
+let cachedSymbols = null;
+let lastFetchTime = 0;
 
-  if (!data || (!data.l18 && !data.symbol)) {
-    throw new Error('نماد مورد نظر یافت نشد.');
-  }
+function normalizePersian(str) {
+  return String(str || '')
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/\s+/g, '')
+    .trim();
+}
+
+function formatStockItem(item) {
+  const pl = Number(item.pl ?? item.last_price ?? 0);
+  const pc = Number(item.pc ?? item.close_price ?? 0);
+  const pcp = Number(item.pcp ?? item.plp ?? 0);
+  const tvol = Number(item.tvol ?? item.volume ?? 0);
 
   return {
-    raw: data,
-    summary: {
-      symbol: data.l18 || symbol,
-      name: data.l30 || '',
-      pl: Number(data.pl || 0),
-      pc: Number(data.pc || 0),
-      pcp: Number(data.pcp || 0),
-      tvol: Number(data.tvol || 0),
-    },
+    symbol: item.l18 || item.symbol || '',
+    name: item.l30 || item.name || '',
+    pl,
+    pc,
+    pcp,
+    tvol,
+    raw: item,
   };
 }
 
-async function getCodalAnnouncements(symbol, brsApiKey) {
+async function getSymbols(brsKey) {
+  const now = Date.now();
+  if (cachedSymbols && now - lastFetchTime < 5 * 60 * 1000) {
+    return cachedSymbols;
+  }
+
+  const brsRes = await fetch(
+    `https://Api.BrsApi.ir/Tsetmc/AllSymbols.php?key=${brsKey}&type=1`,
+    {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'application/json, text/plain, */*',
+      },
+      signal: AbortSignal.timeout(7000),
+    }
+  );
+
+  if (!brsRes.ok) {
+    throw new Error(`خطای دریافت اطلاعات بورس (کد ${brsRes.status})`);
+  }
+
+  const parsed = await brsRes.json();
+  if (!Array.isArray(parsed)) {
+    throw new Error('فرمت پاسخ سرور بورس نامعتبر بود.');
+  }
+
+  cachedSymbols = parsed;
+  lastFetchTime = now;
+  return cachedSymbols;
+}
+
+async function getCodalAnnouncements(brsKey, symbol) {
   try {
-    const url = `https://api.brsapi.ir/Codal/v2/Announcement.php?key=${brsApiKey}&l18=${encodeURIComponent(symbol)}`;
+    const url = `https://api.brsapi.ir/Codal/v2/Announcement.php?key=${brsKey}&l18=${encodeURIComponent(symbol)}`;
     const res = await fetch(url, {
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      signal: AbortSignal.timeout(8000),
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'application/json, text/plain, */*',
+      },
+      signal: AbortSignal.timeout(6000),
     });
+
     if (!res.ok) return [];
     const json = await res.json();
     if (!json.successful || !Array.isArray(json.data)) return [];
+
     return json.data.slice(0, 5).map((item) => ({
-      title: item.title || item.Title || '',
-      date: item.date_publish || item.PublishDateTime || '',
-      url: item.url || item.Url || '',
+      title: item.title || '',
+      code: item.code || '',
+      date: item.date_publish || item.date_send || '',
+      time: item.time_publish || item.time_send || '',
+      link: item.link || null,
+      pdf: item.link_pdf || null,
     }));
-  } catch (_) {
+  } catch (err) {
+    console.error('Codal Fetch Error:', err.message);
     return [];
   }
 }
 
-async function getGeminiAnalysis(stockRaw, codalList, geminiKey) {
-  if (!geminiKey) return 'کلید هوش مصنوعی تنظیم نشده است.';
-
-  const codalText =
-    codalList.length > 0
-      ? codalList.map((c) => `- ${c.title} (${c.date})`).join('\n')
-      : 'هیچ اطلاعیه جدیدی ثبت نشده است.';
-
-  const prompt = `به عنوان تحلیل‌گر بورس تهران، بر اساس داده‌های زیر یک تحلیل کوتاه، دقیق و فارسی در ۶ بند (وضعیت قیمت، حجم و ارزش معاملات، تابلوخوانی و قدرت حقیقی/حقوقی، وضعیت صف، وضعیت کدال، جمع‌بندی) بنویس و در انتها یادآوری کن که تحلیل آموزشی است.
-
-داده‌های تابلو:
-${JSON.stringify(stockRaw)}
-
-اطلاعیه‌های کدال:
-${codalText}`;
-
-  try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${geminiKey}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.3, maxOutputTokens: 1024 },
-      }),
-      signal: AbortSignal.timeout(20000),
-    });
-
-    if (!res.ok) return 'تحلیل هوش مصنوعی موقتاً در دسترس نیست.';
-    const json = await res.json();
-    return json?.candidates?.[0]?.content?.parts?.[0]?.text || 'پاسخی از هوش مصنوعی دریافت نشد.';
-  } catch (_) {
-    return 'خطا در ارتباط با سرویس تحلیل هوش مصنوعی.';
-  }
-}
-
 module.exports = async function handler(req, res) {
+  const brsKey = process.env.BRSAPI_KEY;
+  const geminiKey = process.env.GEMINI_API_KEY;
+
   try {
-    const brsApiKey = (process.env.BRSAPI_KEY || '').trim();
-    const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
-    const rawSymbol = req.query && req.query.symbol ? String(req.query.symbol) : '';
-    const symbol = rawSymbol.replace(/ي/g, 'ی').replace(/ك/g, 'ک').trim();
+    const symbols = await getSymbols(brsKey);
+    const querySymbol = (req.query?.symbol || '').trim();
 
-    if (!symbol) {
-      return res.status(400).json({ error: 'نام نماد ارسال نشده است.' });
+    // حالت ۱: تحلیل کامل نماد (تابلوخوانی + کدال)
+    if (querySymbol) {
+      const target = normalizePersian(querySymbol);
+      const found = symbols.find(
+        (item) => normalizePersian(item.l18 || item.symbol) === target
+      );
+
+      if (!found) {
+        return res.status(404).json({
+          error: `نماد «${querySymbol}» در لیست بورس تهران پیدا نشد. لطفاً فقط نام دقیق نماد را وارد کنید.`,
+        });
+      }
+
+      const stock = formatStockItem(found);
+      const codalList = await getCodalAnnouncements(brsKey, stock.symbol);
+
+      const codalSummaryForAi =
+        codalList.length > 0
+          ? codalList.map((c, i) => `${i + 1}. [${c.date}] ${c.title} (کد: ${c.code})`).join('\n')
+          : 'اطلاعیه جدیدی در دسترس نیست.';
+
+      const prompt = `تو یک تحلیل‌گر حرفه‌ای بورس تهران هستی. اطلاعات لحظه‌ای تابلوی نماد «${stock.symbol}» (${stock.name}) و آخرین اطلاعیه‌های کدال آن به شرح زیر است:
+
+اطلاعات تابلوی بورس:
+${JSON.stringify(found)}
+
+آخرین اطلاعیه‌های کدال:
+${codalSummaryForAi}
+
+فقط بر اساس همین داده‌های واقعی، یک گزارش فارسی، خوانا و ساختاریافته (حداکثر در ۹ خط) بنویس شامل:
+- وضعیت قیمت آخرین معامله و قیمت پایانی و درصد تغییرات آن‌ها
+- تحلیل کوتاه حجم معاملات و تابلوخوانی (قدرت خریدار و فروشنده حقیقی و حقوقی)
+- وضعیت کدال: بررسی کوتاه آخرین اطلاعیه‌های منتشرشده شرکت (اگر اطلاعیه‌ای وجود دارد)
+- جمع‌بندی شفاف از وضعیت امروز سهم
+
+قوانین: از علامت‌های مارک‌داون مثل ** یا # استفاده نکن. متن ساده، تمیز و با ایموجی‌های مرتب بنویس. در خط آخر یادآوری کن این تحلیل صرفاً آموزشی است و سیگنال خرید یا فروش نیست.`;
+
+      const aiResponse = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${geminiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              maxOutputTokens: 1500,
+              temperature: 0.4,
+            },
+          }),
+        }
+      );
+
+      const aiData = await aiResponse.json();
+      const parts = aiData?.candidates?.[0]?.content?.parts || [];
+      const analysis =
+        parts.map((p) => p.text || '').join('\n').trim() ||
+        'در حال حاضر امکان دریافت تحلیل هوش مصنوعی وجود ندارد.';
+
+      return res.status(200).json({
+        stock: {
+          symbol: stock.symbol,
+          name: stock.name,
+          pl: stock.pl,
+          pc: stock.pc,
+          pcp: stock.pcp,
+          tvol: stock.tvol,
+        },
+        codal: codalList,
+        analysis,
+      });
     }
-    if (!brsApiKey) {
-      return res.status(500).json({ error: 'متغیر BRSAPI_KEY در ورسل تنظیم نشده است.' });
-    }
 
-    const [stockResult, codal] = await Promise.all([
-      getStockData(symbol, brsApiKey),
-      getCodalAnnouncements(symbol, brsApiKey),
-    ]);
-
-    const analysis = await getGeminiAnalysis(stockResult.raw, codal, geminiKey);
+    // حالت ۲: دریافت قیمت لحظه‌ای نمادهای شاخص‌ساز برای نوار زنده و کارت‌ها
+    const featuredNames = ['فولاد', 'شستا', 'خودرو', 'شپنا', 'وبملت', 'فملی', 'خساپا', 'وتجارت'];
+    const featured = featuredNames
+      .map((name) => {
+        const target = normalizePersian(name);
+        const item = symbols.find(
+          (s) => normalizePersian(s.l18 || s.symbol) === target
+        );
+        if (!item) return null;
+        const formatted = formatStockItem(item);
+        return {
+          symbol: formatted.symbol,
+          name: formatted.name,
+          pl: formatted.pl,
+          pc: formatted.pc,
+          pcp: formatted.pcp,
+          tvol: formatted.tvol,
+        };
+      })
+      .filter(Boolean);
 
     return res.status(200).json({
-      stock: stockResult.summary,
-      codal,
-      analysis,
+      updatedAt: new Date().toISOString(),
+      featured,
     });
   } catch (err) {
+    console.error('Market API Error:', err);
     return res.status(500).json({
-      error: err.message || 'خطای داخلی سرور',
+      error: err.message || 'خطا در برقراری ارتباط با سرور بورس',
     });
   }
 };
