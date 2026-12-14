@@ -1,47 +1,3 @@
-async function getCodalAnnouncements(symbol, brsApiKey) {
-  const cleanSymbol = String(symbol || '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').trim();
-
-  // ۱. اولویت اول: خواندن از Supabase (رایگان و بدون محدودیت)
-  try {
-    const rawUrl = (process.env.SUPABASE_URL || '').trim();
-    const supabaseKey = (process.env.SUPABASE_ANON_KEY || '').trim();
-    if (rawUrl && supabaseKey) {
-      const baseUrl = new URL(rawUrl).origin;
-      const dbUrl = `${baseUrl}/rest/v1/codal_announcements?symbol=eq.${encodeURIComponent(cleanSymbol)}&order=id.desc&limit=5`;
-      const dbRes = await fetch(dbUrl, {
-        headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` },
-        signal: AbortSignal.timeout(5000),
-      });
-      if (dbRes.ok) {
-        const rows = await dbRes.json();
-        if (Array.isArray(rows) && rows.length > 0) {
-          return rows.map((r) => ({
-            title: r.title,
-            date: r.publish_date || '',
-            url: r.url || '',
-          }));
-        }
-      }
-    }
-  } catch (_) {}
-
-  // ۲. اولویت دوم (پشتیبان): دریافت از BrsApi در صورت خالی بودن دیتابیس
-  try {
-    const url = `https://api.brsapi.ir/Codal/v2/Announcement.php?key=${brsApiKey}&l18=${encodeURIComponent(cleanSymbol)}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
-    if (!res.ok) return [];
-    const json = await res.json();
-    if (!json.successful || !Array.isArray(json.data)) return [];
-    return json.data.slice(0, 5).map((item) => ({
-      title: item.title || item.Title || '',
-      date: item.date_publish || item.PublishDateTime || '',
-      url: item.url || item.Url || '',
-    }));
-  } catch (_) {
-    return [];
-  }
-}
-
 async function getStockData(symbol, brsApiKey) {
   const url = `https://BrsApi.ir/Api/Tsetmc/Symbol.php?key=${brsApiKey}&l18=${encodeURIComponent(symbol)}`;
   const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
@@ -63,6 +19,23 @@ async function getStockData(symbol, brsApiKey) {
       tvol: Number(data.tvol || 0),
     },
   };
+}
+
+async function getCodalAnnouncements(symbol, brsApiKey) {
+  try {
+    const url = `https://api.brsapi.ir/Codal/v2/Announcement.php?key=${brsApiKey}&l18=${encodeURIComponent(symbol)}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) return [];
+    const json = await res.json();
+    if (!json.successful || !Array.isArray(json.data)) return [];
+    return json.data.slice(0, 5).map((item) => ({
+      title: item.title || item.Title || '',
+      date: item.date_publish || item.PublishDateTime || '',
+      url: item.url || item.Url || '',
+    }));
+  } catch (_) {
+    return [];
+  }
 }
 
 async function getGeminiAnalysis(stockRaw, codalList, geminiKey) {
