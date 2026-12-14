@@ -64,6 +64,7 @@ TOP_SYMBOLS = [
 ]
 
 STATE_FILE = Path(__file__).resolve().parent / ".codal_sync_state.json"
+ROWS_CACHE_FILE = Path(__file__).resolve().parent / ".codal_rows_cache.json"
 
 # کش داخلی DNS برای جلوگیری از خطای مقطعی [Errno 8] در مک
 _ORIG_GETADDRINFO = socket.getaddrinfo
@@ -947,34 +948,67 @@ def sql_literal(val: Any) -> str:
     return f"'{escaped}'"
 
 
-def write_sql_file(sql_path: Path, all_rows: List[Dict[str, Any]]) -> None:
+def write_sql_file(sql_path: Path, all_rows: List[Dict[str, Any]], chunk_size: int = 500) -> int:
     # حذف ردیف‌های تکراری احتمالی با کلید یکسان برای جلوگیری از خطای ON CONFLICT در PostgreSQL
     dedup_map: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
     for r in all_rows:
         dedup_map[(r["symbol"], r["report_type"], r["period"])] = r
-    clean_rows = list(dedup_map.values())
+    clean_rows = sorted(
+        dedup_map.values(),
+        key=lambda r: (r["symbol"], r["report_type"], int(r.get("sort_order") or 0)),
+    )
+    if not clean_rows:
+        return 0
 
-    lines = [
-        "-- فایل تولیدشده خودکار توسط scripts/sync_codal.py از داده‌های رسمی سامانه کدال",
-        "INSERT INTO public.financial_reports (symbol, report_type, period, revenue, production, net_profit, sort_order) VALUES",
+    blocks = [
+        "-- فایل تولیدشده خودکار توسط scripts/sync_codal.py از داده‌های رسمی سامانه کدال\n"
+        f"-- تعداد کل ردیف‌ها: {len(clean_rows)}"
     ]
-    values = []
-    for r in clean_rows:
-        values.append(
+
+    for start in range(0, len(clean_rows), chunk_size):
+        batch = clean_rows[start : start + chunk_size]
+        values = [
             f"  ({sql_literal(r['symbol'])}, {sql_literal(r['report_type'])}, "
             f"{sql_literal(r['period'])}, {sql_literal(r['revenue'])}, "
             f"{sql_literal(r['production'])}, {sql_literal(r['net_profit'])}, {int(r['sort_order'])})"
+            for r in batch
+        ]
+        blocks.append(
+            "INSERT INTO public.financial_reports (symbol, report_type, period, revenue, production, net_profit, sort_order) VALUES\n"
+            + ",\n".join(values)
+            + "\nON CONFLICT (symbol, report_type, period) DO UPDATE SET\n"
+            + "  revenue = EXCLUDED.revenue,\n"
+            + "  production = EXCLUDED.production,\n"
+            + "  net_profit = EXCLUDED.net_profit,\n"
+            + "  sort_order = EXCLUDED.sort_order;"
         )
-    lines.append(",\n".join(values))
-    lines.append(
-        "ON CONFLICT (symbol, report_type, period) DO UPDATE SET\n"
-        "  revenue = EXCLUDED.revenue,\n"
-        "  production = EXCLUDED.production,\n"
-        "  net_profit = EXCLUDED.net_profit,\n"
-        "  sort_order = EXCLUDED.sort_order;"
-    )
+
     sql_path.parent.mkdir(parents=True, exist_ok=True)
-    sql_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    sql_path.write_text("\n\n".join(blocks) + "\n", encoding="utf-8")
+    return len(clean_rows)
+
+
+def load_rows_cache() -> Dict[str, List[Dict[str, Any]]]:
+    if ROWS_CACHE_FILE.exists():
+        try:
+            data = json.loads(ROWS_CACHE_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return {}
+
+
+def save_rows_cache(cache: Dict[str, List[Dict[str, Any]]]) -> None:
+    ROWS_CACHE_FILE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+
+
+def flatten_rows_cache(cache: Dict[str, List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for sym_rows in cache.values():
+        if isinstance(sym_rows, list):
+            out.extend(sym_rows)
+    return out
 
 
 def load_env_file(path: Optional[str]) -> None:
@@ -1029,9 +1063,12 @@ def main() -> int:
     args = parser.parse_args()
     load_env_file(args.env_file)
 
-    if args.reset_state and STATE_FILE.exists():
-        STATE_FILE.unlink()
-        print("🧹 حافظه resume پاک شد.")
+    if args.reset_state:
+        if STATE_FILE.exists():
+            STATE_FILE.unlink()
+        if ROWS_CACHE_FILE.exists():
+            ROWS_CACHE_FILE.unlink()
+        print("🧹 حافظه resume و کش محلی پاک شد.")
 
     if not args.supabase and not args.sql:
         print("❌ لطفاً حداقل یکی از گزینه‌های --supabase یا --sql <file.sql> را مشخص کنید.")
@@ -1069,22 +1106,32 @@ def main() -> int:
 
     print("✅ اتصال به کدال برقرار است.")
 
-    exported_rows: List[Dict[str, Any]] = []
+    rows_cache: Dict[str, List[Dict[str, Any]]] = load_rows_cache() if args.resume else {}
+    state = load_state() if args.resume else {"completed": []}
+    done_set = set(state.get("completed") or [])
+    sql_path = Path(args.sql) if args.sql else None
     success_count = 0
+
+    def flush_sql(silent: bool = False) -> None:
+        if not sql_path:
+            return
+        total_rows = write_sql_file(sql_path, flatten_rows_cache(rows_cache))
+        if not silent and total_rows > 0:
+            print(f"💾 فایل SQL با {total_rows} ردیف ({len(rows_cache)} نماد) در {sql_path} ذخیره شد.")
 
     # حالت پیشنهادی --feed: دریافت دسته‌جمعی گزارش‌های کل بازار بدون نیاز به BrsApi و بدون 429
     if args.feed:
-        monthly_map, interim_map = fetch_global_codal_feed(pages=args.pages, search_delay=4.5)
+        monthly_map, interim_map = fetch_global_codal_feed(pages=args.pages, search_delay=3.5)
         all_syms = sorted(set(monthly_map.keys()) | set(interim_map.keys()))
-        # اولویت با نمادهای شاخص‌ساز
         top_set = set(TOP_SYMBOLS)
         ordered_syms = [s for s in TOP_SYMBOLS if s in all_syms] + [s for s in all_syms if s not in top_set]
+        queue = [s for s in ordered_syms if s not in done_set] if args.resume else ordered_syms
 
-        print(f"🚀 شروع استخراج و ذخیره داده‌های {len(ordered_syms)} نماد کشف‌شده از فید کدال...")
-        for i, sym in enumerate(ordered_syms, start=1):
-            print(f"[{i}/{len(ordered_syms)}] نماد «{sym}» ...")
+        print(f"🚀 شروع استخراج داده‌های {len(queue)} نماد کشف‌شده از فید کدال (کل بازار: {len(ordered_syms)})...")
+        for i, sym in enumerate(queue, start=1):
+            print(f"[{i}/{len(queue)}] نماد «{sym}» ...")
             try:
-                rows, _ = parse_letters_for_symbol(
+                rows, is_clean = parse_letters_for_symbol(
                     symbol=sym,
                     monthly_letters=monthly_map.get(sym, []),
                     interim_letters=interim_map.get(sym, []),
@@ -1098,27 +1145,31 @@ def main() -> int:
                 if rows:
                     if args.supabase:
                         upload_to_supabase(supabase_url, supabase_key, sym, rows)
-                    exported_rows.extend(rows)
+                    rows_cache[sym] = rows
+                    save_rows_cache(rows_cache)
                     success_count += 1
                     status_msg = "ذخیره موفق در Supabase" if args.supabase else "استخراج موفق"
                     print(f"   ✅ {status_msg}: {m_cnt} ماهانه + {q_cnt} فصلی")
+                    if sql_path and success_count % 5 == 0:
+                        flush_sql(silent=True)
                 else:
                     print("   ℹ️ گزارش قابل رسم در نمودار یافت نشد.")
+
+                if args.resume and is_clean:
+                    done_set.add(sym)
+                    state["completed"] = sorted(done_set)
+                    save_state(state)
             except RateLimitError:
-                print("\n⏸ محدودیت موقت 429 از کدال؛ داده‌های تا اینجا همگی ذخیره شدند.")
+                print("\n⏸ محدودیت موقت 429 از کدال؛ تمام داده‌های تا اینجا در فایل ذخیره شدند. می‌توانید بعداً با --resume ادامه دهید.")
                 break
             except KeyboardInterrupt:
-                print("\n⏸ عملیات متوقف شد؛ داده‌های پردازش‌شده تا اینجا در Supabase ذخیره شده‌اند.")
+                print("\n⏸ عملیات متوقف شد؛ تمام داده‌های تا اینجا در فایل ذخیره شدند. برای ادامه دوباره با --resume اجرا کنید.")
                 break
             except Exception as err:
                 print(f"   ❌ خطا برای «{sym}»: {err}")
 
-        if args.sql and exported_rows:
-            sql_path = Path(args.sql)
-            write_sql_file(sql_path, exported_rows)
-            print(f"💾 فایل SQL با {len(exported_rows)} ردیف در {sql_path} ذخیره شد.")
-
-        print(f"\n🎉 پایان عملیات! داده‌های بنیادی {success_count} نماد با موفقیت در سایت فعال شد.")
+        flush_sql(silent=False)
+        print(f"\n🎉 پایان عملیات! داده‌های بنیادی {success_count} نماد جدید پردازش شد (مجموع در کش: {len(rows_cache)} نماد).")
         return 0
 
     if args.top:
@@ -1129,8 +1180,6 @@ def main() -> int:
         print("📋 در حال دریافت لیست کامل نمادهای بورس تهران...")
         symbols = discover_all_symbols(brs_key=brs_key)
 
-    state = load_state() if args.resume else {"completed": []}
-    done_set = set(state.get("completed") or [])
     queue = [s for s in symbols if s not in done_set]
 
     print(f"🚀 شروع استخراج داده‌های بنیادی برای {len(queue)} نماد (کل لیست: {len(symbols)})...")
@@ -1152,9 +1201,13 @@ def main() -> int:
             if rows:
                 if args.supabase:
                     upload_to_supabase(supabase_url, supabase_key, sym, rows)
-                exported_rows.extend(rows)
+                rows_cache[sym] = rows
+                save_rows_cache(rows_cache)
                 success_count += 1
-                print(f"   ✅ ذخیره موفق در Supabase: {m_cnt} ماهانه + {q_cnt} فصلی")
+                status_msg = "ذخیره موفق در Supabase" if args.supabase else "استخراج موفق"
+                print(f"   ✅ {status_msg}: {m_cnt} ماهانه + {q_cnt} فصلی")
+                if sql_path and success_count % 5 == 0:
+                    flush_sql(silent=True)
             else:
                 print("   ℹ️ گزارش ن-۳۰ یا ن-۱۰ قابل استخراج یافت نشد.")
 
@@ -1166,21 +1219,17 @@ def main() -> int:
             if i < len(queue):
                 time.sleep(args.delay)
         except RateLimitError:
-            print("\n⏸ سامانه کدال موقتاً محدودیت 429 اعمال کرد؛ برای جلوگیری از بلاک شدن طولانی‌تر، عملیات اینجا متوقف شد.")
-            print("💡 کافی است ۵ دقیقه صبر کنید (یا BRSAPI_KEY را به دستور اضافه کنید) و همان دستور را با --resume دوباره اجرا کنید.")
+            print("\n⏸ سامانه کدال موقتاً محدودیت 429 اعمال کرد؛ تمام داده‌های تا اینجا در فایل ذخیره شدند.")
+            print("💡 کافی است چند دقیقه صبر کنید (یا IP را عوض کنید) و همان دستور را با --resume ادامه دهید.")
             break
         except KeyboardInterrupt:
-            print("\n⏸ عملیات توسط کاربر متوقف شد. برای ادامه از همین نقطه با --resume اجرا کنید.")
+            print("\n⏸ عملیات متوقف شد؛ تمام داده‌های تا اینجا در فایل ذخیره شدند. برای ادامه با --resume اجرا کنید.")
             break
         except Exception as err:
             print(f"   ❌ خطا برای «{sym}»: {err}")
 
-    if args.sql and exported_rows:
-        sql_path = Path(args.sql)
-        write_sql_file(sql_path, exported_rows)
-        print(f"💾 فایل SQL با {len(exported_rows)} ردیف در {sql_path} ذخیره شد.")
-
-    print(f"\n🎉 پایان عملیات! داده‌های بنیادی {success_count} نماد با موفقیت پردازش و ذخیره شد.")
+    flush_sql(silent=False)
+    print(f"\n🎉 پایان عملیات! داده‌های بنیادی {success_count} نماد جدید پردازش شد (مجموع در کش: {len(rows_cache)} نماد).")
     return 0
 
 
