@@ -24,11 +24,13 @@ function toNullableNumber(val) {
 }
 
 async function fetchSupabase(url, supabaseKey) {
+  const headers = { apikey: supabaseKey };
+  // کلیدهای جدید سوپابیس (sb_publishable_ / sb_secret_) JWT نیستند و نباید در Authorization: Bearer ارسال شوند
+  if (!supabaseKey.startsWith('sb_')) {
+    headers.Authorization = `Bearer ${supabaseKey}`;
+  }
   const response = await fetch(url, {
-    headers: {
-      apikey: supabaseKey,
-      Authorization: `Bearer ${supabaseKey}`,
-    },
+    headers,
     signal: AbortSignal.timeout(7000),
   });
   const text = await response.text();

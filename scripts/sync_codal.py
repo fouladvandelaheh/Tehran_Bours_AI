@@ -695,12 +695,14 @@ def upload_to_supabase(
 
     base = urllib.parse.urlsplit(supabase_url.strip())
     origin = f"{base.scheme}://{base.netloc}"
-    headers = {
-        "apikey": supabase_key,
-        "Authorization": f"Bearer {supabase_key}",
-        "Content-Type": "application/json",
-        "Prefer": "resolution=merge-duplicates,return=minimal",
-    }
+    is_new_sb_key = supabase_key.startswith("sb_")
+    base_auth_headers: Dict[str, str] = {"apikey": supabase_key}
+    if not is_new_sb_key:
+        base_auth_headers["Authorization"] = f"Bearer {supabase_key}"
+
+    headers = dict(base_auth_headers)
+    headers["Content-Type"] = "application/json"
+    headers["Prefer"] = "resolution=merge-duplicates,return=minimal"
 
     payload = json.dumps(rows, ensure_ascii=False).encode("utf-8")
     upsert_url = f"{origin}/rest/v1/financial_reports?on_conflict=symbol,report_type,period"
@@ -716,7 +718,7 @@ def upload_to_supabase(
             del_url = f"{origin}/rest/v1/financial_reports?symbol=eq.{urllib.parse.quote(symbol)}"
             del_req = urllib.request.Request(
                 del_url,
-                headers={"apikey": supabase_key, "Authorization": f"Bearer {supabase_key}"},
+                headers=base_auth_headers,
                 method="DELETE",
             )
             with urllib.request.urlopen(del_req, timeout=20):
