@@ -56,6 +56,11 @@ JALALI_MONTHS = {
 PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 LATIN_TO_PERSIAN = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 
+CORE_SYMBOLS = [
+    "فولاد", "خودرو", "شستا", "فملی", "شپنا", "وبملت",
+    "خساپا", "وتجارت", "شبندر", "فارس", "پارس", "کگل",
+]
+
 TOP_SYMBOLS = [
     "فولاد", "فملی", "شستا", "خودرو", "خساپا", "شپنا", "شبندر", "شتران",
     "وبملت", "وتجارت", "وبصادر", "فارس", "نوری", "پارسان", "تاپیکو", "پارس",
@@ -256,8 +261,31 @@ def discover_all_symbols(brs_key: Optional[str] = None) -> List[str]:
     return TOP_SYMBOLS[:]
 
 
+def is_codal_block_page(html: str) -> bool:
+    """تشخیص صفحات محدودیت/کپچا/بلاک کدال که با کد HTTP 200 برمی‌گردند"""
+    if not html or len(html) < 400:
+        return True
+    if "var datasource" in html or "datasource =" in html:
+        return False
+    low = html.lower()
+    norm = normalize_persian(html)
+    markers = (
+        "too many requests",
+        "access denied",
+        "captcha",
+        "بیش از حد مجاز",
+        "تعداد درخواست",
+        "کد امنیتی",
+        "محدودیت دسترسی",
+    )
+    return any(m in low or m in norm for m in markers)
+
+
 def extract_codal_datasource(html: str) -> Optional[Dict[str, Any]]:
     """استخراج دقیق شیء JSON از متغیر var datasource = {...} در صفحات گزارش کدال"""
+    if is_codal_block_page(html):
+        raise RateLimitError("صفحه محدودیت یا کپچای کدال دریافت شد.")
+
     idx = html.find("var datasource")
     if idx == -1:
         idx = html.find("datasource =")
@@ -463,12 +491,16 @@ def parse_monthly_report(html: str) -> Tuple[Optional[float], Optional[float]]:
         prod_candidates: List[Tuple[int, int]] = []
 
         for col, h in col_headers.items():
-            is_prev_year = any(k in h for k in ("سال قبل", "دوره مشابه", "سال گذشته", "مقایسه"))
-            is_cumulative = any(k in h for k in ("از ابتدای سال", "تجمعی", "جمع از ابتدا", "دوره منتهی"))
+            # تفکیک هدر بالایی (بازه زمانی) و هدر پایینی (عنوان ستون مثل تعداد تولید / مبلغ فروش)
+            header_parts = [p.strip() for p in h.split("|") if p.strip()]
+            leaf = header_parts[-1] if header_parts else h
+
+            is_prev_year = any(k in h for k in ("سال قبل", "دوره مشابه", "سال گذشته", "مقایسه", "مشابه"))
+            is_cumulative = any(k in h for k in ("از ابتدای سال", "تجمعی", "جمع از ابتدا", "دوره منتهی", "تا پایان"))
             is_one_month = any(k in h for k in ("یک ماهه", "1 ماهه", "ماه جاری", "عملکرد ماه", "طی ماه", "در ماه"))
 
-            if any(k in h for k in ("مبلغ فروش", "مبلغ درآمد", "درآمد حاصل", "فروش کل", "جمع فروش", "مبلغ کل", "درآمد")):
-                if any(bad in h for bad in ("نرخ", "درصد", "تغییر", "میانگین", "انحراف", "بهای تمام")):
+            if any(k in leaf for k in ("مبلغ فروش", "مبلغ درآمد", "درآمد حاصل", "فروش کل", "جمع فروش", "مبلغ کل", "مبلغ", "درآمد")):
+                if any(bad in leaf for bad in ("نرخ", "درصد", "تغییر", "میانگین", "انحراف", "بهای تمام", "تعداد", "مقدار")):
                     continue
                 score = 0
                 if is_one_month:
@@ -477,13 +509,14 @@ def parse_monthly_report(html: str) -> Tuple[Optional[float], Optional[float]]:
                     score += 5
                 if not is_prev_year:
                     score += 5
-                if "مبلغ فروش" in h or "مبلغ درآمد" in h:
-                    score += 3
+                if "مبلغ فروش" in leaf or "مبلغ درآمد" in leaf or "مبلغ" == leaf:
+                    score += 4
                 if score >= 10:
                     rev_candidates.append((score, col))
 
-            if any(k in h for k in ("تعداد تولید", "مقدار تولید", "تولید")) and not any(
-                k in h for k in ("فروش", "مبلغ", "نرخ", "موجودی", "درصد", "انحراف")
+            # بررسی عنوان خود ستون (leaf) برای تولید تا کلمه «فروش» در هدر بالایی باعث حذف ستون تولید نشود!
+            if any(k in leaf for k in ("تعداد تولید", "مقدار تولید", "تولید")) and not any(
+                bad in leaf for bad in ("فروش", "مبلغ", "نرخ", "موجودی", "درصد", "انحراف", "ظرفیت")
             ):
                 score = 0
                 if is_one_month:
@@ -492,6 +525,8 @@ def parse_monthly_report(html: str) -> Tuple[Optional[float], Optional[float]]:
                     score += 5
                 if not is_prev_year:
                     score += 5
+                if "تعداد تولید" in leaf or "مقدار تولید" in leaf:
+                    score += 4
                 if score >= 10:
                     prod_candidates.append((score, col))
 
@@ -521,6 +556,21 @@ def parse_monthly_report(html: str) -> Tuple[Optional[float], Optional[float]]:
 
                 if prod_col is not None:
                     p_val = parse_number(total_row.get(prod_col))
+                    # در بسیاری از گزارش‌های کدال سلول «جمع» برای ستون تولید خالی است؛ جمع سطرهای محصول را حساب کن
+                    if p_val is None or p_val <= 0:
+                        row_prods = []
+                        for r in body_rows:
+                            if r is total_row:
+                                continue
+                            first_txt = " ".join(r.get(c, "") for c in sorted(r.keys())[:3])
+                            if "جمع" in first_txt:
+                                continue
+                            v = parse_number(r.get(prod_col))
+                            if v is not None and v > 0:
+                                row_prods.append(v)
+                        if row_prods:
+                            p_val = sum(row_prods)
+
                     if p_val is not None and p_val > 0:
                         joined_units = " ".join(unit_texts)
                         if "هزار تن" in joined_units:
@@ -584,6 +634,9 @@ def parse_income_statement(html: str) -> Tuple[Optional[float], Optional[float]]
                     "درآمد عملیاتی",
                     "جمع درآمدهای عملیاتی",
                     "جمع درآمدهای مشاع",
+                    "فروش خالص",
+                    "درآمد حاصل از فروش",
+                    "درآمد تسهیلات",
                     "درآمد حق بیمه",
                     "درآمد سود سهام",
                     "جمع درآمدها",
@@ -842,6 +895,7 @@ def fetch_symbol_financials(
     months_limit: int = 6,
     quarters_limit: int = 4,
     delay: float = 1.8,
+    search_delay: float = 4.0,
     brs_key: Optional[str] = None,
     debug: bool = False,
 ) -> Tuple[List[Dict[str, Any]], bool]:
@@ -859,7 +913,7 @@ def fetch_symbol_financials(
             if x.get("LetterCode") in ("ن-10", "ن-۱۰") or "اطلاعات و صورت" in normalize_persian(x.get("Title"))
         ]
     else:
-        monthly_letters, interim_letters = fetch_letters_via_codal_search(symbol, delay=max(delay, 3.5))
+        monthly_letters, interim_letters = fetch_letters_via_codal_search(symbol, delay=search_delay)
 
     return parse_letters_for_symbol(
         symbol=symbol,
@@ -1043,8 +1097,9 @@ def main() -> int:
         description="همگام‌سازی خودکار نمودارهای بنیادی تمام نمادها از سامانه کدال به Supabase"
     )
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--feed", action="store_true", help="(پیشنهادی) اسکن دسته‌جمعی کل بازار از فید کدال بدون نیاز به BrsApi و بدون 429")
-    mode.add_argument("--top", action="store_true", help="همگام‌سازی ۳۰ نماد شاخص‌ساز و پرمعامله")
+    mode.add_argument("--core", action="store_true", help="(پیشنهادی) ۱۲ نماد شاخص‌ساز اصلی سایت با ۶ ماه و ۴ فصل کامل")
+    mode.add_argument("--top", action="store_true", help="همگام‌سازی ۳۰ نماد شاخص‌ساز و پرمعامله (۶ ماه و ۴ فصل کامل)")
+    mode.add_argument("--feed", action="store_true", help="اسکن دسته‌جمعی کل بازار از فید کدال")
     mode.add_argument("--all", action="store_true", help="همگام‌سازی تمام نمادهای فعال بورس و فرابورس")
     mode.add_argument("--symbols", type=str, help="لیست دلخواه نمادها جداشده با کاما (مثلاً: فولاد,خودرو,شستا)")
 
@@ -1053,7 +1108,8 @@ def main() -> int:
     parser.add_argument("--pages", type=int, default=15, help="تعداد صفحات فید کدال در حالت --feed (هر صفحه ۲۰ گزارش، پیش‌فرض: 15)")
     parser.add_argument("--months", type=int, default=6, help="تعداد ماه‌های گزارش فعالیت ماهانه (پیش‌فرض: 6)")
     parser.add_argument("--quarters", type=int, default=4, help="تعداد فصل‌های صورت سود و زیان (پیش‌فرض: 4)")
-    parser.add_argument("--delay", type=float, default=1.2, help="مکث بین خواندن صفحات گزارش به ثانیه (پیش‌فرض: 1.2)")
+    parser.add_argument("--delay", type=float, default=1.8, help="مکث بین خواندن صفحات گزارش به ثانیه (پیش‌فرض: 1.8)")
+    parser.add_argument("--search-delay", type=float, default=4.0, help="مکث بین درخواست‌های جست‌وجوی کدال به ثانیه (پیش‌فرض: 4.0)")
     parser.add_argument("--use-brsapi", action="store_true", help="استفاده از BRSAPI_KEY (فقط برای پلن‌های اشتراکی BrsApi)")
     parser.add_argument("--resume", action="store_true", help="ادامه از آخرین نماد همگام‌سازی‌شده")
     parser.add_argument("--reset-state", action="store_true", help="پاک کردن حافظه resume و شروع مجدد")
@@ -1119,9 +1175,9 @@ def main() -> int:
         if not silent and total_rows > 0:
             print(f"💾 فایل SQL با {total_rows} ردیف ({len(rows_cache)} نماد) در {sql_path} ذخیره شد.")
 
-    # حالت پیشنهادی --feed: دریافت دسته‌جمعی گزارش‌های کل بازار بدون نیاز به BrsApi و بدون 429
+    # حالت --feed: دریافت دسته‌جمعی گزارش‌های کل بازار بدون نیاز به BrsApi
     if args.feed:
-        monthly_map, interim_map = fetch_global_codal_feed(pages=args.pages, search_delay=3.5)
+        monthly_map, interim_map = fetch_global_codal_feed(pages=args.pages, search_delay=args.search_delay)
         all_syms = sorted(set(monthly_map.keys()) | set(interim_map.keys()))
         top_set = set(TOP_SYMBOLS)
         ordered_syms = [s for s in TOP_SYMBOLS if s in all_syms] + [s for s in all_syms if s not in top_set]
@@ -1172,7 +1228,9 @@ def main() -> int:
         print(f"\n🎉 پایان عملیات! داده‌های بنیادی {success_count} نماد جدید پردازش شد (مجموع در کش: {len(rows_cache)} نماد).")
         return 0
 
-    if args.top:
+    if args.core:
+        symbols = CORE_SYMBOLS[:]
+    elif args.top:
         symbols = TOP_SYMBOLS[:]
     elif args.symbols:
         symbols = [normalize_persian(s).replace(" ", "") for s in args.symbols.split(",") if s.strip()]
@@ -1192,6 +1250,7 @@ def main() -> int:
                 months_limit=args.months,
                 quarters_limit=args.quarters,
                 delay=args.delay,
+                search_delay=args.search_delay,
                 brs_key=brs_key,
                 debug=args.debug,
             )
@@ -1206,7 +1265,7 @@ def main() -> int:
                 success_count += 1
                 status_msg = "ذخیره موفق در Supabase" if args.supabase else "استخراج موفق"
                 print(f"   ✅ {status_msg}: {m_cnt} ماهانه + {q_cnt} فصلی")
-                if sql_path and success_count % 5 == 0:
+                if sql_path:
                     flush_sql(silent=True)
             else:
                 print("   ℹ️ گزارش ن-۳۰ یا ن-۱۰ قابل استخراج یافت نشد.")
@@ -1217,7 +1276,7 @@ def main() -> int:
                 save_state(state)
 
             if i < len(queue):
-                time.sleep(args.delay)
+                time.sleep(args.search_delay)
         except RateLimitError:
             print("\n⏸ سامانه کدال موقتاً محدودیت 429 اعمال کرد؛ تمام داده‌های تا اینجا در فایل ذخیره شدند.")
             print("💡 کافی است چند دقیقه صبر کنید (یا IP را عوض کنید) و همان دستور را با --resume ادامه دهید.")
