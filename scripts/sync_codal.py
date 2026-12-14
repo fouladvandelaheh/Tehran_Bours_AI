@@ -945,12 +945,18 @@ def sql_literal(val: Any) -> str:
 
 
 def write_sql_file(sql_path: Path, all_rows: List[Dict[str, Any]]) -> None:
+    # حذف ردیف‌های تکراری احتمالی با کلید یکسان برای جلوگیری از خطای ON CONFLICT در PostgreSQL
+    dedup_map: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+    for r in all_rows:
+        dedup_map[(r["symbol"], r["report_type"], r["period"])] = r
+    clean_rows = list(dedup_map.values())
+
     lines = [
         "-- فایل تولیدشده خودکار توسط scripts/sync_codal.py از داده‌های رسمی سامانه کدال",
         "INSERT INTO public.financial_reports (symbol, report_type, period, revenue, production, net_profit, sort_order) VALUES",
     ]
     values = []
-    for r in all_rows:
+    for r in clean_rows:
         values.append(
             f"  ({sql_literal(r['symbol'])}, {sql_literal(r['report_type'])}, "
             f"{sql_literal(r['period'])}, {sql_literal(r['revenue'])}, "
@@ -1091,7 +1097,8 @@ def main() -> int:
                         upload_to_supabase(supabase_url, supabase_key, sym, rows)
                     exported_rows.extend(rows)
                     success_count += 1
-                    print(f"   ✅ ذخیره موفق در Supabase: {m_cnt} ماهانه + {q_cnt} فصلی")
+                    status_msg = "ذخیره موفق در Supabase" if args.supabase else "استخراج موفق"
+                    print(f"   ✅ {status_msg}: {m_cnt} ماهانه + {q_cnt} فصلی")
                 else:
                     print("   ℹ️ گزارش قابل رسم در نمودار یافت نشد.")
             except RateLimitError:
