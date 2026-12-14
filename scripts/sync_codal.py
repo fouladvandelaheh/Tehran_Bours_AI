@@ -142,8 +142,10 @@ def http_get(
     req_headers = {
         "User-Agent": USER_AGENT,
         "Accept": "application/json, text/html, */*",
+        "Accept-Language": "fa-IR,fa;q=0.9,en-US;q=0.8,en;q=0.7",
         "Accept-Encoding": "gzip",
-        "Referer": "https://www.codal.ir/",
+        "Origin": "https://codal.ir",
+        "Referer": "https://codal.ir/",
     }
     if headers:
         req_headers.update(headers)
@@ -631,6 +633,7 @@ def fetch_global_codal_feed(
                 "NotConsolidatable": "true",
                 "Childs": "true",
                 "Mains": "true",
+                "search": "true",
             }
             url = "https://search.codal.ir/api/search/v2/q?" + urllib.parse.urlencode(params)
             try:
