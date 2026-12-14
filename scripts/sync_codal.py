@@ -4,20 +4,18 @@
 - گزارش فعالیت ماهانه (ن-۳۰): فروش ماهانه (میلیارد تومان) و تولید ماهانه (هزار تن در صورت وجود)
 - صورت سود و زیان فصلی (ن-۱۰): درآمد عملیاتی و سود (زیان) خالص (میلیارد تومان)
 
-بدون نیاز به نصب پکیج خارجی (فقط کتابخانه استاندارد Python 3.9+).
-توجه: به دلیل محدودیت IP سامانه کدال، هنگام اجرای این اسکریپت باید IP ایران فعال باشد (VPN خاموش).
+ویژگی‌ها:
+- بدون نیاز به نصب پکیج خارجی (فقط کتابخانه استاندارد Python 3.9+)
+- کش داخلی DNS برای جلوگیری از خطای مقطعی [Errno 8] nodename در مک
+- پشتیبانی از BRSAPI_KEY برای پیدا کردن لینک گزارش‌ها بدون خوردن به محدودیت 429 جست‌وجوی کدال
+- تشخیص خودکار شماره شیت «صورت سود و زیان» برای تمام صنایع (تولیدی، بانک، هلدینگ، پالایشگاه و...)
+- قابلیت ادامه از آخرین نماد با --resume و توقف امن در صورت محدودیت 429 کدال
 
-نمونه اجرا:
-  # تست روی نمادهای شاخص‌ساز و خروجی مستقیم به Supabase:
-  SUPABASE_URL="https://xxx.supabase.co" SUPABASE_SERVICE_ROLE_KEY="xxx" \
-    python3 scripts/sync_codal.py --top --supabase
-
-  # همگام‌سازی تمام نمادهای بورس تهران (قابل توقف و ادامه با --resume):
-  SUPABASE_URL="https://xxx.supabase.co" SUPABASE_SERVICE_ROLE_KEY="xxx" \
-    python3 scripts/sync_codal.py --all --supabase --resume
-
-  # یا ساخت فایل SQL آماده برای اجرا در Supabase SQL Editor:
-  python3 scripts/sync_codal.py --top --sql scripts/codal_export.sql
+نمونه اجرا (پیشنهادی با BRSAPI_KEY برای بدون 429 بودن):
+  SUPABASE_URL="https://xxx.supabase.co" \
+  SUPABASE_SERVICE_ROLE_KEY="sb_secret_..." \
+  BRSAPI_KEY="کلید_BrsApi_شما" \
+  python3 scripts/sync_codal.py --top --supabase --resume
 """
 
 import argparse
@@ -25,6 +23,7 @@ import gzip
 import json
 import os
 import re
+import socket
 import ssl
 import sys
 import time
@@ -65,6 +64,30 @@ TOP_SYMBOLS = [
 ]
 
 STATE_FILE = Path(__file__).resolve().parent / ".codal_sync_state.json"
+
+# کش داخلی DNS برای جلوگیری از خطای مقطعی [Errno 8] در مک
+_ORIG_GETADDRINFO = socket.getaddrinfo
+_DNS_CACHE: Dict[Tuple[Any, ...], Any] = {}
+
+
+def _cached_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+    key = (host, port, family, type, proto, flags)
+    try:
+        res = _ORIG_GETADDRINFO(host, port, family, type, proto, flags)
+        if res:
+            _DNS_CACHE[key] = res
+        return res
+    except socket.gaierror:
+        if key in _DNS_CACHE:
+            return _DNS_CACHE[key]
+        raise
+
+
+socket.getaddrinfo = _cached_getaddrinfo
+
+
+class RateLimitError(RuntimeError):
+    """خطای محدودیت نرخ درخواست (HTTP 429) از سمت سامانه کدال"""
 
 
 def normalize_persian(text: Any) -> str:
@@ -114,7 +137,7 @@ def http_get(
     url: str,
     headers: Optional[Dict[str, str]] = None,
     timeout: int = 20,
-    retries: int = 4,
+    retries: int = 2,
 ) -> str:
     req_headers = {
         "User-Agent": USER_AGENT,
@@ -127,6 +150,7 @@ def http_get(
 
     ctx = ssl.create_default_context()
     last_err: Optional[Exception] = None
+    saw_429 = False
 
     for attempt in range(retries + 1):
         try:
@@ -138,19 +162,21 @@ def http_get(
                 return raw.decode("utf-8", errors="replace")
         except urllib.error.HTTPError as err:
             last_err = err
-            if attempt < retries:
-                if err.code == 429:
-                    wait_sec = 20 * (attempt + 1)
-                    print(f"    ⏳ محدودیت موقت کدال (429)؛ مکث {wait_sec} ثانیه و تلاش مجدد...")
-                    time.sleep(wait_sec)
-                elif err.code >= 500:
-                    time.sleep(3 * (attempt + 1))
-                else:
-                    break
+            if err.code == 429:
+                if not saw_429:
+                    saw_429 = True
+                    print("    ⏳ محدودیت موقت کدال (429)؛ مکث 45 ثانیه برای رفع محدودیت...")
+                    time.sleep(45)
+                    continue
+                raise RateLimitError(f"محدودیت نرخ درخواست کدال (HTTP 429): {url}")
+            if attempt < retries and err.code >= 500:
+                time.sleep(3 * (attempt + 1))
+            else:
+                break
         except Exception as err:
             last_err = err
             if attempt < retries:
-                wait_sec = 4 * (attempt + 1)
+                wait_sec = 3 * (attempt + 1)
                 if "nodename" in str(err).lower() or "timed out" in str(err).lower():
                     print(f"    🌐 اختلال موقت شبکه/DNS؛ مکث {wait_sec} ثانیه و تلاش مجدد...")
                 time.sleep(wait_sec)
@@ -158,21 +184,26 @@ def http_get(
     raise RuntimeError(f"خطا در دریافت {url}: {last_err}")
 
 
+def warm_dns(hosts: List[str]) -> None:
+    for h in hosts:
+        try:
+            socket.getaddrinfo(h, 443)
+        except Exception:
+            pass
+
+
 def check_codal_connectivity() -> bool:
+    """بررسی اتصال به codal.ir (صفحه اصلی برای عدم مصرف سهمیه search.codal.ir)"""
+    warm_dns(["codal.ir", "www.codal.ir", "search.codal.ir"])
     try:
-        url = (
-            "https://search.codal.ir/api/search/v2/q?"
-            + urllib.parse.urlencode({"Symbol": "فولاد", "PageNumber": 1})
-        )
-        text = http_get(url, timeout=10, retries=0)
-        data = json.loads(text)
-        return isinstance(data, dict) and "Letters" in data
+        html = http_get("https://codal.ir/", timeout=12, retries=1)
+        return len(html) > 200
     except Exception:
         return False
 
 
 def discover_all_symbols(brs_key: Optional[str] = None) -> List[str]:
-    """دریافت لیست تمام نمادهای فعال بورس و فرابورس از کدال یا BrsApi"""
+    """دریافت لیست تمام نمادهای فعال بورس و فرابورس از BrsApi یا کدال"""
     symbols: List[str] = []
     seen = set()
 
@@ -180,7 +211,6 @@ def discover_all_symbols(brs_key: Optional[str] = None) -> List[str]:
         s = normalize_persian(raw_sym).replace(" ", "")
         if not s or len(s) < 2 or len(s) > 15:
             return
-        # فیلتر کردن حق‌تقدم، اوراق، اختیار معامله و صندوق‌ها
         if re.search(r"\d+$", s):
             return
         if s.endswith("ح") and len(s) >= 4:
@@ -191,7 +221,6 @@ def discover_all_symbols(brs_key: Optional[str] = None) -> List[str]:
             seen.add(s)
             symbols.append(s)
 
-    # ۱. اگر کلید BrsApi موجود باشد، لیست دقیق نمادهای تابلوی TSETMC
     if brs_key:
         try:
             url = f"https://Api.BrsApi.ir/Tsetmc/AllSymbols.php?key={urllib.parse.quote(brs_key)}&type=1"
@@ -207,7 +236,6 @@ def discover_all_symbols(brs_key: Optional[str] = None) -> List[str]:
         except Exception as err:
             print(f"  [هشدار] دریافت لیست از BrsApi ناموفق بود: {err}")
 
-    # ۲. دریافت مستقیم لیست شرکت‌های ناشر از خود سامانه کدال
     try:
         raw = http_get("https://search.codal.ir/api/search/v1/companies", timeout=20, retries=1)
         companies = json.loads(raw)
@@ -273,6 +301,16 @@ def extract_codal_datasource(html: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def find_income_sheet_id(html: str) -> Optional[str]:
+    """یافتن شماره sheetId مربوط به «صورت سود و زیان» از منوی برگه‌های صفحه کدال"""
+    for m in re.finditer(r'<option[^>]*value=["\'](\d+)["\'][^>]*>(.*?)</option>', html, re.S | re.I):
+        sheet_id = m.group(1)
+        label = normalize_persian(re.sub(r"<[^>]+>", "", m.group(2)))
+        if "سود و زیان" in label and "جامع" not in label and "انباشته" not in label:
+            return sheet_id
+    return None
+
+
 def build_table_grids(datasource: Dict[str, Any]) -> List[Dict[str, Any]]:
     """بازسازی جدول‌های کدال به شکل سطر و ستون‌های قابل پردازش"""
     result = []
@@ -313,14 +351,17 @@ def build_table_grids(datasource: Dict[str, Any]) -> List[Dict[str, Any]]:
                 else:
                     body_rows.append(row_dict)
 
-            # ترکیب تمام سطرهای هدر برای هر ستون
+            # در برخی جداول کدال هدر بدون برچسب cellGroupName='Header' می‌آید
+            if not header_rows and len(body_rows) >= 2:
+                header_rows = body_rows[:2]
+                body_rows = body_rows[2:]
+
             col_headers: Dict[int, str] = {}
             all_cols = set()
             for hr in header_rows:
                 all_cols.update(hr.keys())
             for col in sorted(all_cols):
                 parts = [hr.get(col, "") for hr in header_rows if hr.get(col, "")]
-                # حذف تکرارهای پشت‌سرهم
                 dedup_parts: List[str] = []
                 for p in parts:
                     if not dedup_parts or dedup_parts[-1] != p:
@@ -336,13 +377,41 @@ def build_table_grids(datasource: Dict[str, Any]) -> List[Dict[str, Any]]:
     return result
 
 
-def search_codal_letters(symbol: str, letter_code: str, page_limit: int = 2) -> List[Dict[str, Any]]:
-    letters: List[Dict[str, Any]] = []
-    for page in range(1, page_limit + 1):
+def fetch_letters_via_brsapi(brs_key: str, symbol: str, max_pages: int = 3) -> List[Dict[str, Any]]:
+    """دریافت لیست اطلاعیه‌های کدال از BrsApi بدون درگیر شدن با محدودیت 429 جست‌وجوی کدال"""
+    out: List[Dict[str, Any]] = []
+    for page in range(1, max_pages + 1):
+        params = {"key": brs_key, "l18": symbol, "page": page}
+        url = "https://api.brsapi.ir/Codal/v2/Announcement.php?" + urllib.parse.urlencode(params)
+        raw = http_get(url, timeout=18, retries=1)
+        data = json.loads(raw)
+        if not data.get("successful") or not isinstance(data.get("data"), list):
+            break
+        batch = data["data"]
+        if not batch:
+            break
+        for item in batch:
+            out.append({
+                "Title": item.get("title") or "",
+                "LetterCode": normalize_persian(item.get("code") or ""),
+                "Url": item.get("link") or "",
+            })
+        # اگر به اندازه کافی ن-۳۰ و ن-۱۰ پیدا شده، صفحه بعد لازم نیست
+        m_found = sum(1 for x in out if "ماهانه" in normalize_persian(x["Title"]))
+        q_found = sum(1 for x in out if "صورت" in normalize_persian(x["Title"]) and "میاندور" in normalize_persian(x["Title"]))
+        if m_found >= 8 and q_found >= 6:
+            break
+        time.sleep(0.4)
+    return out
+
+
+def fetch_letters_via_codal_search(symbol: str, delay: float = 2.0) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """دریافت لیست گزارش‌های ن-۳۰ و ن-۱۰ از search.codal.ir با حداقل تعداد درخواست"""
+    def query(letter_code: str) -> List[Dict[str, Any]]:
         params = {
             "Symbol": symbol,
             "LetterCode": letter_code,
-            "PageNumber": page,
+            "PageNumber": 1,
             "Audited": "true",
             "NotAudited": "true",
             "Consolidatable": "true",
@@ -351,14 +420,13 @@ def search_codal_letters(symbol: str, letter_code: str, page_limit: int = 2) -> 
             "Mains": "true",
         }
         url = "https://search.codal.ir/api/search/v2/q?" + urllib.parse.urlencode(params)
-        data = json.loads(http_get(url, timeout=18))
-        batch = data.get("Letters") or []
-        if not batch:
-            break
-        letters.extend(batch)
-        if page >= int(data.get("Page") or 1):
-            break
-    return letters
+        data = json.loads(http_get(url, timeout=18, retries=2))
+        return data.get("Letters") or []
+
+    monthly = query("ن-۳۰")
+    time.sleep(delay)
+    interim = query("ن-۱۰")
+    return (monthly, interim)
 
 
 def extract_jalali_date(text: str) -> Optional[Tuple[int, int, int]]:
@@ -373,9 +441,7 @@ def extract_jalali_date(text: str) -> Optional[Tuple[int, int, int]]:
 
 
 def parse_monthly_report(html: str) -> Tuple[Optional[float], Optional[float]]:
-    """
-    استخراج (فروش ماهانه به میلیارد تومان، تولید ماهانه به هزار تن در صورت وجود) از گزارش ن-۳۰
-    """
+    """استخراج (فروش ماهانه به میلیارد تومان، تولید ماهانه به هزار تن در صورت وجود) از گزارش ن-۳۰"""
     ds = extract_codal_datasource(html)
     if not ds:
         return (None, None)
@@ -390,18 +456,16 @@ def parse_monthly_report(html: str) -> Tuple[Optional[float], Optional[float]]:
         if not body_rows:
             continue
 
-        # پیدا کردن ستون مبلغ فروش یک‌ماهه و ستون مقدار تولید یک‌ماهه
         rev_candidates: List[Tuple[int, int]] = []
         prod_candidates: List[Tuple[int, int]] = []
 
         for col, h in col_headers.items():
-            # رد کردن ستون‌های دوره مشابه سال قبل، تجمعی از ابتدای سال یا اصلاحات
             is_prev_year = any(k in h for k in ("سال قبل", "دوره مشابه", "سال گذشته", "مقایسه"))
             is_cumulative = any(k in h for k in ("از ابتدای سال", "تجمعی", "جمع از ابتدا", "دوره منتهی"))
             is_one_month = any(k in h for k in ("یک ماهه", "1 ماهه", "ماه جاری", "عملکرد ماه", "طی ماه", "در ماه"))
 
-            if any(k in h for k in ("مبلغ فروش", "مبلغ درآمد", "درآمد حاصل", "فروش کل", "جمع فروش", "درآمد")):
-                if "نرخ" in h or "درصد" in h or "تغییر" in h or "میانگین" in h:
+            if any(k in h for k in ("مبلغ فروش", "مبلغ درآمد", "درآمد حاصل", "فروش کل", "جمع فروش", "مبلغ کل", "درآمد")):
+                if any(bad in h for bad in ("نرخ", "درصد", "تغییر", "میانگین", "انحراف", "بهای تمام")):
                     continue
                 score = 0
                 if is_one_month:
@@ -435,14 +499,12 @@ def parse_monthly_report(html: str) -> Tuple[Optional[float], Optional[float]]:
         rev_col = rev_candidates[0][1]
         prod_col = sorted(prod_candidates, key=lambda x: (-x[0], x[1]))[0][1] if prod_candidates else None
 
-        # تشخیص واحد تولید از متن ردیف‌ها (تن، کیلوگرم، هزار تن)
         unit_texts = []
         total_row: Optional[Dict[int, str]] = None
         for row in body_rows:
-            first_cols = " ".join(row.get(c, "") for c in sorted(row.keys())[:3])
+            first_cols = " ".join(row.get(c, "") for c in sorted(row.keys())[:4])
             unit_texts.append(first_cols)
             if any(k in first_cols for k in ("جمع کل", "جمع فروش", "جمع درآمد", "جمع")):
-                # ترجیح سطر «جمع کل» یا آخرین سطر «جمع» که مقدار فروش دارد
                 if parse_number(row.get(rev_col)) is not None:
                     total_row = row
 
@@ -465,21 +527,17 @@ def parse_monthly_report(html: str) -> Tuple[Optional[float], Optional[float]]:
                         elif "تن" in joined_units:
                             best_prod = round(p_val / 1000.0, 2)
                         else:
-                            # اگر واحد غیر وزنی (مثلاً دستگاه یا عدد) بود و عدد منطقی باشد
                             best_prod = round(p_val / 1000.0, 2) if p_val > 5000 else round(p_val, 2)
 
     if best_revenue_m_rial is None:
         return (None, None)
 
-    # تبدیل میلیون ریال (واحد استاندارد کدال) به میلیارد تومان (تقسیم بر ۱۰٬۰۰۰)
     revenue_billion_toman = round(best_revenue_m_rial / 10000.0, 1)
     return (revenue_billion_toman, best_prod)
 
 
 def parse_income_statement(html: str) -> Tuple[Optional[float], Optional[float]]:
-    """
-    استخراج (درآمد عملیاتی به میلیارد تومان، سود یا زیان خالص به میلیارد تومان) از صورت سود و زیان ن-۱۰
-    """
+    """استخراج (درآمد عملیاتی به میلیارد تومان، سود یا زیان خالص به میلیارد تومان) از صورت سود و زیان ن-۱۰"""
     ds = extract_codal_datasource(html)
     if not ds:
         return (None, None)
@@ -493,7 +551,6 @@ def parse_income_statement(html: str) -> Tuple[Optional[float], Optional[float]]
         if not body_rows:
             continue
 
-        # در صورت سود و زیان کدال، ستون اول عنوان شرح است و اولین ستون عددی مربوط به دوره جاری است
         for row in body_rows:
             sorted_cols = sorted(row.keys())
             if len(sorted_cols) < 2:
@@ -526,6 +583,7 @@ def parse_income_statement(html: str) -> Tuple[Optional[float], Optional[float]]
                     "جمع درآمدهای مشاع",
                     "درآمد حق بیمه",
                     "درآمد سود سهام",
+                    "جمع درآمدها",
                 )
             ) and "سایر" not in label and "هزینه" not in label:
                 revenue_m_rial = first_num
@@ -553,14 +611,34 @@ def fetch_symbol_financials(
     symbol: str,
     months_limit: int = 6,
     quarters_limit: int = 4,
-    delay: float = 1.5,
-) -> List[Dict[str, Any]]:
+    delay: float = 1.8,
+    brs_key: Optional[str] = None,
+    debug: bool = False,
+) -> Tuple[List[Dict[str, Any]], bool]:
+    """
+    بازگرداندن (لیست ردیف‌های استخراج‌شده، آیا کل فرآیند بدون خطای شبکه کامل شد؟)
+    """
     rows: List[Dict[str, Any]] = []
+    had_partial_error = False
 
-    # ۱. استخراج گزارش‌های فعالیت ماهانه (ن-۳۰) — صفحه ۱ شامل ۲۰ اطلاعیه آخر است
-    monthly_letters = search_codal_letters(symbol, "ن-۳۰", page_limit=1)
+    if brs_key:
+        all_letters = fetch_letters_via_brsapi(brs_key, symbol, max_pages=4)
+        monthly_letters = [
+            x for x in all_letters
+            if x.get("LetterCode") in ("ن-30", "ن-۳۰") or "گزارش فعالیت ماهانه" in normalize_persian(x.get("Title"))
+        ]
+        interim_letters = [
+            x for x in all_letters
+            if x.get("LetterCode") in ("ن-10", "ن-۱۰") or "اطلاعات و صورت" in normalize_persian(x.get("Title"))
+        ]
+    else:
+        monthly_letters, interim_letters = fetch_letters_via_codal_search(symbol, delay=delay)
+
+    if debug:
+        print(f"    [DEBUG] تعداد ن-۳۰: {len(monthly_letters)} | تعداد ن-۱۰: {len(interim_letters)}")
+
+    # ۱. استخراج گزارش‌های فعالیت ماهانه (ن-۳۰)
     by_month: Dict[Tuple[int, int], Dict[str, Any]] = {}
-
     for letter in monthly_letters:
         title = normalize_persian(letter.get("Title") or "")
         if "ماهانه" not in title:
@@ -569,12 +647,11 @@ def fetch_symbol_financials(
         if not dt:
             continue
         key = (dt[0], dt[1])
-        # اولین گزارش پیدا شده جدیدترین نسخه (از جمله اصلاحیه) است
         if key not in by_month:
             by_month[key] = letter
 
     selected_months = sorted(by_month.keys(), reverse=True)[:months_limit]
-    selected_months.sort()  # مرتب‌سازی زمانی صعودی برای رسم نمودار
+    selected_months.sort()
 
     monthly_records = []
     for idx, (year, month) in enumerate(selected_months, start=1):
@@ -585,8 +662,10 @@ def fetch_symbol_financials(
         full_url = rel_url if rel_url.startswith("http") else f"https://codal.ir{rel_url}"
         try:
             time.sleep(delay)
-            html = http_get(full_url, timeout=20)
+            html = http_get(full_url, timeout=20, retries=2)
             rev, prod = parse_monthly_report(html)
+            if debug:
+                print(f"    [DEBUG ن-۳۰] {year}/{month:02d} -> فروش={rev}, تولید={prod}")
             if rev is not None:
                 period_label = f"{JALALI_MONTHS[month]} {to_persian_digits(str(year))}"
                 monthly_records.append({
@@ -598,16 +677,16 @@ def fetch_symbol_financials(
                     "net_profit": None,
                     "sort_order": idx,
                 })
+        except RateLimitError:
+            raise
         except Exception as err:
+            had_partial_error = True
             print(f"    [خطا در ن-۳۰ {symbol} {year}/{month:02d}]: {err}")
 
     rows.extend(monthly_records)
 
     # ۲. استخراج صورت‌های مالی میاندوره‌ای (ن-۱۰)
-    time.sleep(delay)
-    interim_letters = search_codal_letters(symbol, "ن-۱۰", page_limit=1)
     by_period: Dict[Tuple[int, int, int], Dict[str, Any]] = {}
-
     for letter in interim_letters:
         title = normalize_persian(letter.get("Title") or "")
         if "تلفیقی" in title:
@@ -621,7 +700,6 @@ def fetch_symbol_financials(
             continue
         key = (dt[0], dt[1], period_months)
         existing = by_period.get(key)
-        # اولویت با نسخه حسابرسی‌شده برای همان دوره
         is_audited = "حسابرسی شده" in title and "حسابرسی نشده" not in title
         if existing is None or (is_audited and not existing.get("_audited")):
             letter_copy = dict(letter)
@@ -638,14 +716,26 @@ def fetch_symbol_financials(
         if not rel_url:
             continue
         full_url = rel_url if rel_url.startswith("http") else f"https://codal.ir{rel_url}"
-        # sheetId=1 در کدال مربوط به صورت سود و زیان است
         sep = "&" if "?" in full_url else "?"
         income_url = f"{full_url}{sep}sheetId=1" if "sheetId=" not in full_url else full_url
 
         try:
             time.sleep(delay)
-            html = http_get(income_url, timeout=20)
+            html = http_get(income_url, timeout=20, retries=2)
             rev, net_profit = parse_income_statement(html)
+
+            # اگر sheetId=1 صورت سود و زیان نبود، شماره دقیق شیت را از منوی صفحه پیدا کن
+            if rev is None and net_profit is None:
+                detected_sheet = find_income_sheet_id(html)
+                if detected_sheet and detected_sheet != "1":
+                    alt_url = re.sub(r"sheetId=\d+", f"sheetId={detected_sheet}", income_url)
+                    time.sleep(delay)
+                    html = http_get(alt_url, timeout=20, retries=2)
+                    rev, net_profit = parse_income_statement(html)
+
+            if debug:
+                print(f"    [DEBUG ن-۱۰] {p_months}ماهه {year}/{month:02d} -> درآمد={rev}, سود={net_profit}")
+
             if rev is not None or net_profit is not None:
                 raw_cum.append({
                     "year": year,
@@ -654,10 +744,12 @@ def fetch_symbol_financials(
                     "revenue": rev,
                     "net_profit": net_profit,
                 })
+        except RateLimitError:
+            raise
         except Exception as err:
+            had_partial_error = True
             print(f"    [خطا در ن-۱۰ {symbol} {p_months}ماهه {year}/{month:02d}]: {err}")
 
-    # محاسبه ارقام فصلی مستقل در صورت وجود دوره تجمعی قبلی در همان سال مالی
     quarterly_records = []
     season_map = {3: "بهار", 6: "تابستان", 9: "پاییز", 12: "زمستان"}
     for i, cur in enumerate(raw_cum):
@@ -669,7 +761,6 @@ def fetch_symbol_financials(
             label = f"{season_map[cur['month']]} {to_persian_digits(str(cur['year']))}"
         elif cur["p_months"] in (6, 9, 12) and i > 0:
             prev = raw_cum[i - 1]
-            # بررسی اینکه دوره قبلی دقیقاً ۳ ماه قبل از دوره فعلی در همان سال مالی باشد
             months_diff = (cur["year"] - prev["year"]) * 12 + (cur["month"] - prev["month"])
             if prev["p_months"] == cur["p_months"] - 3 and months_diff == 3:
                 if rev is not None and prev["revenue"] is not None:
@@ -691,17 +782,17 @@ def fetch_symbol_financials(
             "net_profit": profit,
         })
 
-    # حفظ آخرین N فصل با sort_order مرتب
     for idx, rec in enumerate(quarterly_records[-quarters_limit:], start=101):
         rec["sort_order"] = idx
         rows.append(rec)
 
-    return rows
+    return (rows, not had_partial_error)
 
 
 def check_supabase_access(supabase_url: str, supabase_key: str) -> Tuple[bool, str]:
     base = urllib.parse.urlsplit(supabase_url.strip())
     origin = f"{base.scheme}://{base.netloc}"
+    warm_dns([base.netloc])
     headers: Dict[str, str] = {"apikey": supabase_key}
     if not supabase_key.startswith("sb_"):
         headers["Authorization"] = f"Bearer {supabase_key}"
@@ -747,7 +838,6 @@ def upload_to_supabase(
             return
     except urllib.error.HTTPError as err:
         err_body = err.read().decode("utf-8", errors="replace")
-        # اگر کلید یکتا هنوز روی جدول ساخته نشده باشد، جایگزینی امن برای همان نماد
         if err.code == 400 and "on_conflict" in err_body:
             del_url = f"{origin}/rest/v1/financial_reports?symbol=eq.{urllib.parse.quote(symbol)}"
             del_req = urllib.request.Request(
@@ -839,12 +929,18 @@ def main() -> int:
     parser.add_argument("--sql", type=str, help="مسیر ذخیره خروجی به صورت فایل SQL آماده")
     parser.add_argument("--months", type=int, default=6, help="تعداد ماه‌های گزارش فعالیت ماهانه (پیش‌فرض: 6)")
     parser.add_argument("--quarters", type=int, default=4, help="تعداد فصل‌های صورت سود و زیان (پیش‌فرض: 4)")
-    parser.add_argument("--delay", type=float, default=1.5, help="مکث بین درخواست‌ها به ثانیه برای جلوگیری از بلاک کدال (پیش‌فرض: 1.5)")
+    parser.add_argument("--delay", type=float, default=1.8, help="مکث بین درخواست‌ها به ثانیه (پیش‌فرض: 1.8)")
     parser.add_argument("--resume", action="store_true", help="ادامه از آخرین نماد همگام‌سازی‌شده")
+    parser.add_argument("--reset-state", action="store_true", help="پاک کردن حافظه resume و شروع مجدد")
+    parser.add_argument("--debug", action="store_true", help="نمایش جزئیات استخراج هر گزارش")
     parser.add_argument("--env-file", type=str, default=".env", help="مسیر فایل .env اختیاری")
 
     args = parser.parse_args()
     load_env_file(args.env_file)
+
+    if args.reset_state and STATE_FILE.exists():
+        STATE_FILE.unlink()
+        print("🧹 حافظه resume پاک شد.")
 
     if not args.supabase and not args.sql:
         print("❌ لطفاً حداقل یکی از گزینه‌های --supabase یا --sql <file.sql> را مشخص کنید.")
@@ -867,19 +963,24 @@ def main() -> int:
         if not ok_supa:
             print(f"❌ خطای دسترسی Supabase: {supa_err}")
             if "42501" in supa_err or "permission denied" in supa_err:
-                print("💡 این دو خط را یک‌بار در Supabase SQL Editor اجرا کنید و دوباره تلاش کنید:")
+                print("💡 این سه خط را یک‌بار در Supabase SQL Editor اجرا کنید و دوباره تلاش کنید:")
                 print("   GRANT SELECT, INSERT, UPDATE, DELETE ON public.financial_reports TO service_role;")
                 print("   GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;")
+                print("   GRANT SELECT ON public.financial_reports TO anon;")
             return 3
         print("✅ دسترسی Supabase تایید شد.")
 
     print("🔍 در حال بررسی اتصال به سامانه کدال (codal.ir)...")
     if not check_codal_connectivity():
-        print("⚠️ اتصال به search.codal.ir برقرار نشد!")
+        print("⚠️ اتصال به codal.ir برقرار نشد!")
         print("   لطفاً VPN را موقتاً خاموش کنید (IP ایران فعال باشد) و دوباره اسکریپت را اجرا کنید.")
         return 2
 
-    print("✅ اتصال به کدال برقرار است.")
+    if brs_key:
+        warm_dns(["api.brsapi.ir"])
+        print("✅ اتصال به کدال برقرار است (حالت سریع و بدون 429 با BrsApi فعال شد).")
+    else:
+        print("✅ اتصال به کدال برقرار است (پیشنهاد: تنظیم BRSAPI_KEY از محدودیت 429 کدال جلوگیری می‌کند).")
 
     if args.top:
         symbols = TOP_SYMBOLS[:]
@@ -901,11 +1002,13 @@ def main() -> int:
     for i, sym in enumerate(queue, start=1):
         print(f"[{i}/{len(queue)}] نماد «{sym}» ...")
         try:
-            rows = fetch_symbol_financials(
+            rows, is_clean = fetch_symbol_financials(
                 sym,
                 months_limit=args.months,
                 quarters_limit=args.quarters,
                 delay=args.delay,
+                brs_key=brs_key,
+                debug=args.debug,
             )
             m_cnt = sum(1 for r in rows if r["report_type"] == "monthly")
             q_cnt = sum(1 for r in rows if r["report_type"] == "quarterly")
@@ -915,16 +1018,21 @@ def main() -> int:
                     upload_to_supabase(supabase_url, supabase_key, sym, rows)
                 exported_rows.extend(rows)
                 success_count += 1
-                print(f"   ✅ استخراج موفق: {m_cnt} ماهانه + {q_cnt} فصلی")
+                print(f"   ✅ ذخیره موفق در Supabase: {m_cnt} ماهانه + {q_cnt} فصلی")
             else:
                 print("   ℹ️ گزارش ن-۳۰ یا ن-۱۰ قابل استخراج یافت نشد.")
 
-            if args.resume:
+            if args.resume and is_clean:
                 done_set.add(sym)
                 state["completed"] = sorted(done_set)
                 save_state(state)
+
             if i < len(queue):
                 time.sleep(args.delay)
+        except RateLimitError:
+            print("\n⏸ سامانه کدال موقتاً محدودیت 429 اعمال کرد؛ برای جلوگیری از بلاک شدن طولانی‌تر، عملیات اینجا متوقف شد.")
+            print("💡 کافی است ۵ دقیقه صبر کنید (یا BRSAPI_KEY را به دستور اضافه کنید) و همان دستور را با --resume دوباره اجرا کنید.")
+            break
         except KeyboardInterrupt:
             print("\n⏸ عملیات توسط کاربر متوقف شد. برای ادامه از همین نقطه با --resume اجرا کنید.")
             break
@@ -936,7 +1044,7 @@ def main() -> int:
         write_sql_file(sql_path, exported_rows)
         print(f"💾 فایل SQL با {len(exported_rows)} ردیف در {sql_path} ذخیره شد.")
 
-    print(f"\n🎉 پایان عملیات! داده‌های بنیادی {success_count} نماد با موفقیت پردازش شد.")
+    print(f"\n🎉 پایان عملیات! داده‌های بنیادی {success_count} نماد با موفقیت پردازش و ذخیره شد.")
     return 0
 
 
