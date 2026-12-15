@@ -23,6 +23,75 @@ function toNullableNumber(val) {
   return Number.isFinite(n) ? n : null;
 }
 
+const PERSIAN_TO_LATIN_DIGITS = {
+  '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4',
+  '۵': '5', '۶': '6', '۷': '7', '۸': '8', '۹': '9',
+  '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4',
+  '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
+};
+
+const JALALI_MONTH_NUM = {
+  'فروردین': 1,
+  'اردیبهشت': 2,
+  'خرداد': 3,
+  'تیر': 4,
+  'مرداد': 5,
+  'شهریور': 6,
+  'مهر': 7,
+  'آبان': 8,
+  'آذر': 9,
+  'دی': 10,
+  'بهمن': 11,
+  'اسفند': 12,
+};
+
+const JALALI_SEASON_MONTH = {
+  'بهار': 3,
+  'تابستان': 6,
+  'پاییز': 9,
+  'پائیز': 9,
+  'زمستان': 12,
+};
+
+function toLatinDigits(str) {
+  return String(str || '').replace(/[۰-۹٠-٩]/g, (d) => PERSIAN_TO_LATIN_DIGITS[d] || d);
+}
+
+function getChronologicalSortKey(row) {
+  const period = toLatinDigits(normalizePersian(row?.period || ''));
+  const yearMatch = period.match(/(13\d{2}|14\d{2})/);
+  if (yearMatch) {
+    const year = Number(yearMatch[1]);
+    let month = 0;
+
+    for (const [mName, mNum] of Object.entries(JALALI_MONTH_NUM)) {
+      if (period.includes(mName)) {
+        month = mNum;
+        break;
+      }
+    }
+    if (month === 0) {
+      for (const [sName, sNum] of Object.entries(JALALI_SEASON_MONTH)) {
+        if (period.includes(sName)) {
+          month = sNum;
+          break;
+        }
+      }
+    }
+    if (month === 0) {
+      const qMatch = period.match(/فصل\s*([1-4])/);
+      if (qMatch) month = Number(qMatch[1]) * 3;
+    }
+
+    if (month > 0) {
+      const lenMatch = period.match(/(\d{1,2})\s*ماهه/);
+      const pLen = lenMatch ? Number(lenMatch[1]) : 3;
+      return year * 10000 + month * 100 + pLen;
+    }
+  }
+  return Number(row?.sort_order) || 0;
+}
+
 async function fetchSupabase(url, supabaseKey) {
   const headers = { apikey: supabaseKey };
   // کلیدهای جدید سوپابیس (sb_publishable_ / sb_secret_) JWT نیستند و نباید در Authorization: Bearer ارسال شوند
@@ -128,16 +197,25 @@ module.exports = async function handler(req, res) {
       revenue: toNullableNumber(r.revenue),
       production: toNullableNumber(r.production),
       net_profit: toNullableNumber(r.net_profit),
+      production_unit: r.production_unit ? String(r.production_unit).trim() : null,
     }));
 
-    const monthly = normalizedRows.filter((r) => r.report_type === 'monthly');
-    const quarterly = normalizedRows.filter((r) => r.report_type === 'quarterly');
+    const monthly = normalizedRows
+      .filter((r) => r.report_type === 'monthly')
+      .sort((a, b) => getChronologicalSortKey(a) - getChronologicalSortKey(b));
+    const quarterly = normalizedRows
+      .filter((r) => r.report_type === 'quarterly')
+      .sort((a, b) => getChronologicalSortKey(a) - getChronologicalSortKey(b));
     const hasProduction = monthly.some((r) => r.production !== null && r.production > 0);
+    const productionUnit =
+      monthly.find((r) => r.production !== null && r.production > 0 && r.production_unit)
+        ?.production_unit || null;
 
     return res.status(200).json({
       symbol,
       hasData: monthly.length > 0 || quarterly.length > 0,
       hasProduction,
+      productionUnit,
       monthly,
       quarterly,
     });

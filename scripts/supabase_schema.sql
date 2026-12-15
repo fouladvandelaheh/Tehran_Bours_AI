@@ -8,10 +8,15 @@ CREATE TABLE IF NOT EXISTS public.financial_reports (
   period TEXT NOT NULL,
   revenue NUMERIC,
   production NUMERIC,
+  production_unit TEXT,
   net_profit NUMERIC,
   sort_order INTEGER NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- افزودن ستون واحد تولید برای جدول‌های قدیمی‌تر (بدون خطا در صورت وجود قبلی)
+ALTER TABLE public.financial_reports
+  ADD COLUMN IF NOT EXISTS production_unit TEXT;
 
 -- حذف ردیف‌های تکراری احتمالی قبل از ساخت کلید یکتا
 DELETE FROM public.financial_reports a

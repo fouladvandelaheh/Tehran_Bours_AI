@@ -471,15 +471,57 @@ def extract_jalali_date(text: str) -> Optional[Tuple[int, int, int]]:
     return None
 
 
-def parse_monthly_report(html: str) -> Tuple[Optional[float], Optional[float]]:
-    """استخراج (فروش ماهانه به میلیارد تومان، تولید ماهانه به هزار تن در صورت وجود) از گزارش ن-۳۰"""
+def detect_production_unit_and_scale(p_val: float, unit_texts: List[str], header_text: str) -> Tuple[float, str]:
+    """تشخیص واحد تولید و نرمال‌سازی مقیاس برای نمایش خوانا روی نمودار"""
+    joined = " ".join(unit_texts) + " " + header_text
+
+    if "هزار تن" in joined:
+        return (round(p_val, 2), "هزار تن")
+    if "کیلو" in joined and "تن" not in joined:
+        return (round(p_val / 1_000_000.0, 2), "هزار تن")
+    if "تن" in joined:
+        return (round(p_val / 1000.0, 2), "هزار تن")
+    if "دستگاه" in joined:
+        if p_val >= 5000:
+            return (round(p_val / 1000.0, 2), "هزار دستگاه")
+        return (round(p_val, 1), "دستگاه")
+    if "متر مکعب" in joined or "مترمکعب" in joined:
+        if "هزار" in joined:
+            return (round(p_val, 2), "هزار مترمکعب")
+        if p_val >= 5000:
+            return (round(p_val / 1000.0, 2), "هزار مترمکعب")
+        return (round(p_val, 1), "مترمکعب")
+    if "بشکه" in joined:
+        if p_val >= 5000:
+            return (round(p_val / 1000.0, 2), "هزار بشکه")
+        return (round(p_val, 1), "بشکه")
+    if "لیتر" in joined:
+        if p_val >= 5000:
+            return (round(p_val / 1000.0, 2), "هزار لیتر")
+        return (round(p_val, 1), "لیتر")
+    if "عدد" in joined:
+        if p_val >= 1_000_000:
+            return (round(p_val / 1_000_000.0, 2), "میلیون عدد")
+        if p_val >= 5000:
+            return (round(p_val / 1000.0, 2), "هزار عدد")
+        return (round(p_val, 1), "عدد")
+
+    if p_val > 5000:
+        return (round(p_val / 1000.0, 2), "هزار واحد")
+    return (round(p_val, 2), "واحد")
+
+
+def parse_monthly_report(html: str) -> Tuple[Optional[float], Optional[float], Optional[str]]:
+    """استخراج (فروش ماهانه به میلیارد تومان، تولید ماهانه، واحد تولید) از گزارش ن-۳۰"""
     ds = extract_codal_datasource(html)
     if not ds:
-        return (None, None)
+        return (None, None, None)
 
     grids = build_table_grids(ds)
     best_revenue_m_rial: Optional[float] = None
     best_prod: Optional[float] = None
+    best_prod_unit: Optional[str] = None
+    month_names = tuple(JALALI_MONTHS.values())
 
     for grid in grids:
         col_headers = grid["col_headers"]
@@ -496,8 +538,17 @@ def parse_monthly_report(html: str) -> Tuple[Optional[float], Optional[float]]:
             leaf = header_parts[-1] if header_parts else h
 
             is_prev_year = any(k in h for k in ("سال قبل", "دوره مشابه", "سال گذشته", "مقایسه", "مشابه"))
-            is_cumulative = any(k in h for k in ("از ابتدای سال", "تجمعی", "جمع از ابتدا", "دوره منتهی", "تا پایان"))
-            is_one_month = any(k in h for k in ("یک ماهه", "1 ماهه", "ماه جاری", "عملکرد ماه", "طی ماه", "در ماه"))
+            is_one_month = any(
+                k in h for k in ("یک ماهه", "1 ماهه", "1ماهه", "ماه جاری", "عملکرد ماه", "طی ماه", "در ماه")
+            )
+            if not is_one_month and any(mn in h for mn in month_names):
+                if not re.search(r"([2-9]|1[0-2])\s*ماهه", h):
+                    is_one_month = True
+
+            is_explicit_cum = any(k in h for k in ("از ابتدای سال", "تجمعی", "جمع از ابتدا"))
+            is_cumulative = is_explicit_cum or (
+                not is_one_month and any(k in h for k in ("دوره منتهی", "تا پایان"))
+            )
 
             if any(k in leaf for k in ("مبلغ فروش", "مبلغ درآمد", "درآمد حاصل", "فروش کل", "جمع فروش", "مبلغ کل", "مبلغ", "درآمد")):
                 if any(bad in leaf for bad in ("نرخ", "درصد", "تغییر", "میانگین", "انحراف", "بهای تمام", "تعداد", "مقدار")):
@@ -514,9 +565,9 @@ def parse_monthly_report(html: str) -> Tuple[Optional[float], Optional[float]]:
                 if score >= 10:
                     rev_candidates.append((score, col))
 
-            # بررسی عنوان خود ستون (leaf) برای تولید تا کلمه «فروش» در هدر بالایی باعث حذف ستون تولید نشود!
-            if any(k in leaf for k in ("تعداد تولید", "مقدار تولید", "تولید")) and not any(
-                bad in leaf for bad in ("فروش", "مبلغ", "نرخ", "موجودی", "درصد", "انحراف", "ظرفیت")
+            # بررسی عنوان خود ستون (leaf) برای تولید تا کلمه «فروش» در هدر بالایی باعث حذف ستون تولید نشود
+            if any(k in leaf for k in ("تعداد تولید", "مقدار تولید", "میزان تولید", "حجم تولید", "تولید")) and not any(
+                bad in leaf for bad in ("فروش", "مبلغ", "نرخ", "موجودی", "درصد", "انحراف", "ظرفیت", "بهای")
             ):
                 score = 0
                 if is_one_month:
@@ -525,7 +576,7 @@ def parse_monthly_report(html: str) -> Tuple[Optional[float], Optional[float]]:
                     score += 5
                 if not is_prev_year:
                     score += 5
-                if "تعداد تولید" in leaf or "مقدار تولید" in leaf:
+                if any(k in leaf for k in ("تعداد تولید", "مقدار تولید", "میزان تولید", "حجم تولید")):
                     score += 4
                 if score >= 10:
                     prod_candidates.append((score, col))
@@ -539,28 +590,32 @@ def parse_monthly_report(html: str) -> Tuple[Optional[float], Optional[float]]:
 
         unit_texts = []
         total_row: Optional[Dict[int, str]] = None
+        grand_total_row: Optional[Dict[int, str]] = None
         for row in body_rows:
             first_cols = " ".join(row.get(c, "") for c in sorted(row.keys())[:4])
             unit_texts.append(first_cols)
-            if any(k in first_cols for k in ("جمع کل", "جمع فروش", "جمع درآمد", "جمع")):
-                if parse_number(row.get(rev_col)) is not None:
+            if parse_number(row.get(rev_col)) is not None:
+                if "جمع کل" in first_cols or "جمع فروش کل" in first_cols or "جمع کل فروش" in first_cols:
+                    grand_total_row = row
+                elif any(k in first_cols for k in ("جمع فروش", "جمع درآمد", "جمع")):
                     total_row = row
 
-        if not total_row:
+        chosen_total = grand_total_row or total_row
+        if not chosen_total:
             continue
 
-        rev_val = parse_number(total_row.get(rev_col))
+        rev_val = parse_number(chosen_total.get(rev_col))
         if rev_val is not None and rev_val > 0:
             if best_revenue_m_rial is None or rev_val > best_revenue_m_rial:
                 best_revenue_m_rial = rev_val
 
                 if prod_col is not None:
-                    p_val = parse_number(total_row.get(prod_col))
+                    p_val = parse_number(chosen_total.get(prod_col))
                     # در بسیاری از گزارش‌های کدال سلول «جمع» برای ستون تولید خالی است؛ جمع سطرهای محصول را حساب کن
                     if p_val is None or p_val <= 0:
                         row_prods = []
                         for r in body_rows:
-                            if r is total_row:
+                            if r is chosen_total:
                                 continue
                             first_txt = " ".join(r.get(c, "") for c in sorted(r.keys())[:3])
                             if "جمع" in first_txt:
@@ -572,21 +627,16 @@ def parse_monthly_report(html: str) -> Tuple[Optional[float], Optional[float]]:
                             p_val = sum(row_prods)
 
                     if p_val is not None and p_val > 0:
-                        joined_units = " ".join(unit_texts)
-                        if "هزار تن" in joined_units:
-                            best_prod = round(p_val, 2)
-                        elif "کیلو" in joined_units and "تن" not in joined_units:
-                            best_prod = round(p_val / 1_000_000.0, 2)
-                        elif "تن" in joined_units:
-                            best_prod = round(p_val / 1000.0, 2)
-                        else:
-                            best_prod = round(p_val / 1000.0, 2) if p_val > 5000 else round(p_val, 2)
+                        prod_header = col_headers.get(prod_col, "") + " " + grid.get("table_title", "")
+                        best_prod, best_prod_unit = detect_production_unit_and_scale(
+                            p_val, unit_texts, prod_header
+                        )
 
     if best_revenue_m_rial is None:
-        return (None, None)
+        return (None, None, None)
 
     revenue_billion_toman = round(best_revenue_m_rial / 10000.0, 1)
-    return (revenue_billion_toman, best_prod)
+    return (revenue_billion_toman, best_prod, best_prod_unit)
 
 
 def parse_income_statement(html: str) -> Tuple[Optional[float], Optional[float]]:
@@ -764,9 +814,9 @@ def parse_letters_for_symbol(
         try:
             time.sleep(delay)
             html = http_get(full_url, timeout=20, retries=2)
-            rev, prod = parse_monthly_report(html)
+            rev, prod, prod_unit = parse_monthly_report(html)
             if debug:
-                print(f"    [DEBUG ن-۳۰] {year}/{month:02d} -> فروش={rev}, تولید={prod}")
+                print(f"    [DEBUG ن-۳۰] {year}/{month:02d} -> فروش={rev}, تولید={prod} ({prod_unit})")
             if rev is not None:
                 period_label = f"{JALALI_MONTHS[month]} {to_persian_digits(str(year))}"
                 monthly_records.append({
@@ -775,8 +825,9 @@ def parse_letters_for_symbol(
                     "period": period_label,
                     "revenue": rev,
                     "production": prod,
+                    "production_unit": prod_unit,
                     "net_profit": None,
-                    "sort_order": idx,
+                    "sort_order": year * 100 + month,
                 })
         except RateLimitError:
             raise
@@ -880,11 +931,12 @@ def parse_letters_for_symbol(
             "period": label,
             "revenue": rev,
             "production": None,
+            "production_unit": None,
             "net_profit": profit,
+            "sort_order": cur["year"] * 10000 + cur["month"] * 100 + cur["p_months"],
         })
 
-    for idx, rec in enumerate(quarterly_records[-quarters_limit:], start=101):
-        rec["sort_order"] = idx
+    for rec in quarterly_records[-quarters_limit:]:
         rows.append(rec)
 
     return (rows, not had_partial_error)
@@ -966,15 +1018,30 @@ def upload_to_supabase(
     headers["Content-Type"] = "application/json"
     headers["Prefer"] = "resolution=merge-duplicates,return=minimal"
 
-    payload = json.dumps(rows, ensure_ascii=False).encode("utf-8")
-    upsert_url = f"{origin}/rest/v1/financial_reports?on_conflict=symbol,report_type,period"
-
-    try:
+    def send_upsert(row_list: List[Dict[str, Any]]) -> None:
+        payload = json.dumps(row_list, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(upsert_url, data=payload, headers=headers, method="POST")
         with urllib.request.urlopen(req, timeout=20):
             return
+
+    upsert_url = f"{origin}/rest/v1/financial_reports?on_conflict=symbol,report_type,period"
+    active_rows = rows
+
+    try:
+        send_upsert(active_rows)
+        return
     except urllib.error.HTTPError as err:
         err_body = err.read().decode("utf-8", errors="replace")
+        # سازگاری خودکار در صورتی که ستون production_unit هنوز در جدول Supabase اضافه نشده باشد
+        if err.code == 400 and "production_unit" in err_body:
+            active_rows = [{k: v for k, v in r.items() if k != "production_unit"} for r in rows]
+            try:
+                send_upsert(active_rows)
+                return
+            except urllib.error.HTTPError as err2:
+                err = err2
+                err_body = err2.read().decode("utf-8", errors="replace")
+
         if err.code == 400 and "on_conflict" in err_body:
             del_url = f"{origin}/rest/v1/financial_reports?symbol=eq.{urllib.parse.quote(symbol)}"
             del_req = urllib.request.Request(
@@ -987,7 +1054,8 @@ def upload_to_supabase(
             ins_url = f"{origin}/rest/v1/financial_reports"
             ins_headers = dict(headers)
             ins_headers["Prefer"] = "return=minimal"
-            ins_req = urllib.request.Request(ins_url, data=payload, headers=ins_headers, method="POST")
+            ins_payload = json.dumps(active_rows, ensure_ascii=False).encode("utf-8")
+            ins_req = urllib.request.Request(ins_url, data=ins_payload, headers=ins_headers, method="POST")
             with urllib.request.urlopen(ins_req, timeout=20):
                 return
         raise RuntimeError(f"خطای Supabase ({err.code}): {err_body}")
@@ -1016,7 +1084,8 @@ def write_sql_file(sql_path: Path, all_rows: List[Dict[str, Any]], chunk_size: i
 
     blocks = [
         "-- فایل تولیدشده خودکار توسط scripts/sync_codal.py از داده‌های رسمی سامانه کدال\n"
-        f"-- تعداد کل ردیف‌ها: {len(clean_rows)}"
+        f"-- تعداد کل ردیف‌ها: {len(clean_rows)}\n"
+        "ALTER TABLE public.financial_reports ADD COLUMN IF NOT EXISTS production_unit TEXT;"
     ]
 
     for start in range(0, len(clean_rows), chunk_size):
@@ -1024,15 +1093,17 @@ def write_sql_file(sql_path: Path, all_rows: List[Dict[str, Any]], chunk_size: i
         values = [
             f"  ({sql_literal(r['symbol'])}, {sql_literal(r['report_type'])}, "
             f"{sql_literal(r['period'])}, {sql_literal(r['revenue'])}, "
-            f"{sql_literal(r['production'])}, {sql_literal(r['net_profit'])}, {int(r['sort_order'])})"
+            f"{sql_literal(r['production'])}, {sql_literal(r.get('production_unit'))}, "
+            f"{sql_literal(r['net_profit'])}, {int(r['sort_order'])})"
             for r in batch
         ]
         blocks.append(
-            "INSERT INTO public.financial_reports (symbol, report_type, period, revenue, production, net_profit, sort_order) VALUES\n"
+            "INSERT INTO public.financial_reports (symbol, report_type, period, revenue, production, production_unit, net_profit, sort_order) VALUES\n"
             + ",\n".join(values)
             + "\nON CONFLICT (symbol, report_type, period) DO UPDATE SET\n"
             + "  revenue = EXCLUDED.revenue,\n"
             + "  production = EXCLUDED.production,\n"
+            + "  production_unit = EXCLUDED.production_unit,\n"
             + "  net_profit = EXCLUDED.net_profit,\n"
             + "  sort_order = EXCLUDED.sort_order;"
         )

@@ -235,6 +235,17 @@
                   </div>
                 </div>
               </div>
+
+              <div id="priceHistoryEmptyNotice" class="hidden bg-slate-950/40 border border-slate-800/80 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-400">
+                <div>
+                  <span class="text-sky-400 font-bold">📉 نمودار تاریخچه قیمت:</span>
+                  <span id="priceHistoryEmptyText">اطلاعات تاریخچه قیمت این نماد موقتاً در دسترس نیست.</span>
+                </div>
+                <button type="button" onclick="if (currentAnalyzedSymbol) loadPriceHistoryChart(currentAnalyzedSymbol, currentHistoryDays)"
+                        class="shrink-0 px-3 py-1 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/25 font-bold transition">
+                  تلاش مجدد
+                </button>
+              </div>
             </div>
 
             <!-- بخش ۲ نمودارها: نمودارهای بنیادی تولید، فروش و سود و زیان از کدال (دیتابیس Supabase) -->
@@ -636,12 +647,14 @@
       const section = document.getElementById("marketChartsSection");
       const priceCard = document.getElementById("priceHistoryCard");
       const clientCard = document.getElementById("clientTypeCard");
+      const emptyNotice = document.getElementById("priceHistoryEmptyNotice");
       const hasPrice = !priceCard.classList.contains("hidden");
       const hasClient = !clientCard.classList.contains("hidden");
+      const hasNotice = emptyNotice && !emptyNotice.classList.contains("hidden");
 
       priceCard.classList.toggle("md:col-span-2", hasPrice && !hasClient);
       clientCard.classList.toggle("md:col-span-2", !hasPrice && hasClient);
-      section.classList.toggle("hidden", !hasPrice && !hasClient);
+      section.classList.toggle("hidden", !hasPrice && !hasClient && !hasNotice);
     }
 
     // ۲-الف. رسم نمودار خرید و فروش حقیقی و حقوقی (از دیتای زنده تمام نمادها)
@@ -740,16 +753,20 @@
       updateMarketChartsGridLayout();
     }
 
-    // ۲-ب. رسم نمودار روند قیمت و حجم تاریخی (از BrsApi برای تمام نمادها)
+    // ۲-ب. رسم نمودار روند قیمت و حجم تاریخی (از BrsApi با Fallback از TSETMC برای تمام نمادها)
     async function loadPriceHistoryChart(symbol, days = currentHistoryDays) {
       const card = document.getElementById("priceHistoryCard");
       const rangeControls = document.getElementById("historyRangeControls");
       const returnBadge = document.getElementById("priceRangeReturn");
+      const emptyNotice = document.getElementById("priceHistoryEmptyNotice");
+      const emptyText = document.getElementById("priceHistoryEmptyText");
 
       if (priceHistoryChartInstance) {
         priceHistoryChartInstance.destroy();
         priceHistoryChartInstance = null;
       }
+
+      emptyNotice.classList.add("hidden");
 
       try {
         const res = await fetch(
@@ -760,6 +777,11 @@
         if (!res.ok || !data.hasData || !Array.isArray(data.history) || data.history.length < 2) {
           card.classList.add("hidden");
           rangeControls.classList.add("hidden");
+          const isQuota = data.upstreamStatus === 402 || data.upstreamStatus === 429;
+          emptyText.textContent = isQuota
+            ? "سهمیه لحظه‌ای سرور تاریخچه قیمت موقتاً پر شده است؛ چند لحظه بعد دوباره تلاش کنید."
+            : "اطلاعات تاریخچه قیمت این نماد موقتاً در دسترس نیست.";
+          emptyNotice.classList.remove("hidden");
           updateMarketChartsGridLayout();
           return;
         }
@@ -955,8 +977,9 @@
           };
 
           if (hasProd) {
+            const prodUnitLabel = data.productionUnit || "هزار تن";
             datasets.push({
-              label: "تولید (هزار تن)",
+              label: `تولید (${prodUnitLabel})`,
               data: data.monthly.map((r) => r.production),
               type: "line",
               borderColor: "#38bdf8",
